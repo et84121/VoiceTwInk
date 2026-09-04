@@ -33,16 +33,21 @@ final class RecordingContextSnapshotStore {
 
 @MainActor
 enum RecordingContextCaptureService {
-    static func startCapture(into store: RecordingContextSnapshotStore) -> [Task<Void, Never>] {
+    static func startCapture(
+        into store: RecordingContextSnapshotStore,
+        onUpdate: (@MainActor () -> Void)? = nil
+    ) -> [Task<Void, Never>] {
         [
             Task { @MainActor in
                 store.updateClipboardText(NSPasteboard.general.string(forType: .string))
+                onUpdate?()
             },
             Task { @MainActor in
                 guard !Task.isCancelled else { return }
                 let selectedText = await SelectedTextService.fetchSelectedText()
                 guard !Task.isCancelled else { return }
                 store.updateSelectedText(selectedText)
+                onUpdate?()
             },
             Task { @MainActor in
                 guard CGPreflightScreenCaptureAccess(), !Task.isCancelled else { return }
@@ -50,6 +55,7 @@ enum RecordingContextCaptureService {
                 let screenText = await screenCaptureService.captureAndExtractText()
                 guard !Task.isCancelled else { return }
                 store.updateScreenText(screenText)
+                onUpdate?()
             },
         ]
     }

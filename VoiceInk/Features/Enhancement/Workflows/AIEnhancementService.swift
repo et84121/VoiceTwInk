@@ -37,6 +37,13 @@ class AIEnhancementService: ObservableObject {
     private var lastRequestTime: Date?
     private let modelContext: ModelContext
 
+    private static let iso8601Formatter = ISO8601DateFormatter()
+
+    @Published var lastCapturedSelectedText: String?
+    @Published var lastCapturedVocabulary: String?
+    @Published var lastCapturedSystemContext: SystemContextValue?
+    @Published var currentPrivacyPayload: PrivacyPayload?
+
     @Published var lastCapturedClipboard: String?
 
     init(aiService: AIService = AIService(), modelContext: ModelContext) {
@@ -529,7 +536,127 @@ class AIEnhancementService: ObservableObject {
 
     func clearCapturedContexts() {
         lastCapturedClipboard = nil
+        lastCapturedSelectedText = nil
+        lastCapturedVocabulary = nil
+        lastCapturedSystemContext = nil
         screenCaptureService.lastCapturedText = nil
+    }
+
+    func captureVocabularyContext() {
+        let vocab = customVocabularyService.getCustomVocabulary(from: modelContext)
+        lastCapturedVocabulary = vocab.isEmpty ? nil : vocab
+    }
+
+    func captureSystemContext() {
+        let now = Date()
+        let calendar = Calendar.current
+        let weekdayIndex = calendar.component(.weekday, from: now) - 1
+        let weekday = calendar.weekdaySymbols[weekdayIndex]
+        lastCapturedSystemContext = SystemContextValue(
+            timestamp: now,
+            timezone: TimeZone.current.identifier,
+            dayOfWeek: weekday,
+            locale: Locale.current.identifier
+        )
+    }
+
+    func assemblePrivacyPayload(from snapshot: RecordingContextSnapshot, isScreenPending: Bool = false) {
+        let useSelectedText = UserDefaults.standard.object(forKey: "useSelectedTextContext") as? Bool ?? true
+        let useClipboard = UserDefaults.standard.bool(forKey: "useClipboardContext")
+        let useScreenCapture = UserDefaults.standard.bool(forKey: "useScreenCaptureContext")
+        let useCustomVocab = UserDefaults.standard.object(forKey: "useCustomVocabularyContext") as? Bool ?? true
+
+        let selectedField: ContextField<String> = {
+            guard useSelectedText else { return .disabled }
+            guard AXIsProcessTrusted() else { return .disabled }
+            guard let text = snapshot.selectedText, !text.isEmpty else { return .empty }
+            return .present(text)
+        }()
+
+        let clipboardField: ContextField<String> = {
+            guard useClipboard else { return .disabled }
+            guard let text = snapshot.clipboardText, !text.isEmpty else { return .empty }
+            return .present(text)
+        }()
+
+        let screenField: ContextField<ScreenContextValue> = {
+            guard useScreenCapture else { return .disabled }
+            guard CGPreflightScreenCaptureAccess() else { return .disabled }
+            if let raw = snapshot.screenText, !raw.isEmpty {
+                return .present(parseScreenCaptureRaw(raw))
+            }
+            return isScreenPending ? .pending : .empty
+        }()
+
+        let vocabField: ContextField<String> = {
+            guard useCustomVocab else { return .disabled }
+            guard let v = lastCapturedVocabulary, !v.isEmpty else { return .empty }
+            return .present(v)
+        }()
+
+        let systemField: ContextField<SystemContextValue> = {
+            guard let sys = lastCapturedSystemContext else { return .empty }
+            return .present(sys)
+        }()
+
+        let destination = determinePrivacyDestination()
+
+        currentPrivacyPayload = PrivacyPayload(
+            timestamp: lastCapturedSystemContext?.timestamp ?? Date(),
+            transcript: .recording,
+            selectedText: selectedField,
+            clipboard: clipboardField,
+            screenContext: screenField,
+            customVocabulary: vocabField,
+            systemContext: systemField,
+            destination: destination
+        )
+    }
+
+    private func determinePrivacyDestination() -> PrivacyDestination {
+        let provider = aiService.selectedProvider
+        if provider == .localCLI || provider == .ollama {
+            return .local(providerLabel: provider.rawValue)
+        }
+        let rawURL = provider.baseURL
+        let url = URL(string: rawURL) ?? URL(string: "http://localhost")!
+        return PrivacyDestination.detect(providerLabel: provider.rawValue, baseURL: url)
+    }
+
+    private func parseScreenCaptureRaw(_ raw: String) -> ScreenContextValue {
+        let lines = raw.components(separatedBy: "\n")
+        var windowTitle = ""
+        var appName = ""
+        var contentStartIndex: Int? = nil
+
+        for (i, line) in lines.enumerated() {
+            if line.hasPrefix("Active Window: ") {
+                windowTitle = String(line.dropFirst("Active Window: ".count))
+            } else if line.hasPrefix("Application: ") {
+                appName = String(line.dropFirst("Application: ".count))
+            } else if line == "Window Content:" {
+                contentStartIndex = i + 1
+                break
+            }
+        }
+
+        let extractedText: String
+        if let start = contentStartIndex, start < lines.count {
+            extractedText = lines[start..<lines.count].joined(separator: "\n")
+        } else {
+            extractedText = raw
+        }
+
+        return ScreenContextValue(
+            windowTitle: windowTitle,
+            appName: appName,
+            extractedText: extractedText
+        )
+    }
+
+    func clearPrivacyPayload() {
+        currentPrivacyPayload = nil
+        clearCapturedContexts()
     }
 
     @discardableResult

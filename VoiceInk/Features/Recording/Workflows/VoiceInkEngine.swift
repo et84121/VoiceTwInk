@@ -512,13 +512,23 @@ class VoiceInkEngine: NSObject, ObservableObject {
 
         let store = RecordingContextSnapshotStore()
         activeRecordingContextStore = store
-        activeRecordingContextTasks = RecordingContextCaptureService.startCapture(into: store)
+        let captureStartID = activeRecordingStartID
+
+        enhancementService?.captureVocabularyContext()
+        enhancementService?.captureSystemContext()
+        enhancementService?.assemblePrivacyPayload(from: store.snapshot, isScreenPending: true)
+
+        activeRecordingContextTasks = RecordingContextCaptureService.startCapture(into: store) { [weak self] in
+            guard let self, self.activeRecordingStartID == captureStartID, !self.shouldCancelRecording else { return }
+            self.enhancementService?.assemblePrivacyPayload(from: store.snapshot, isScreenPending: false)
+        }
     }
 
     private func clearActiveRecordingContext() {
         activeRecordingContextTasks.forEach { $0.cancel() }
         activeRecordingContextTasks.removeAll()
         activeRecordingContextStore = nil
+        enhancementService?.clearPrivacyPayload()
     }
 
     // MARK: - Pipeline Dispatch
@@ -673,6 +683,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
         if shouldFinishSessionImmediately {
             await finishRecorderSession()
         }
+        enhancementService?.clearPrivacyPayload()
     }
 
     func resetRecordingSession() async {
@@ -848,7 +859,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
         preparationTask?.cancel()
         await preparationTask?.value
 
-        enhancementService?.clearCapturedContexts()
+        enhancementService?.clearPrivacyPayload()
         await enhancementService?
             .getAIService()?
             .voiceInkRefineService
