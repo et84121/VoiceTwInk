@@ -104,7 +104,8 @@ class CloudTranscriptionService: TranscriptionService {
 
     private func selectedLanguage(from context: TranscriptionRequestContext) -> String? {
         let lang = context.language ?? "auto"
-        return (lang == "auto" || lang.isEmpty) ? nil : lang
+        guard lang != "auto", !lang.isEmpty else { return nil }
+        return LanguageDictionary.whisperLanguageCode(for: lang)
     }
 
     private func getCustomDictionaryTerms() -> [String] {

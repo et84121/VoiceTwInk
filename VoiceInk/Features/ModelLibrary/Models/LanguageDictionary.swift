@@ -45,8 +45,12 @@ enum LanguageDictionary {
         "my", "ne", "nl", "nn", "no", "oc", "pa", "pl", "ps", "pt",
         "ro", "ru", "sa", "sd", "si", "sk", "sl", "sn", "so", "sq",
         "sr", "su", "sv", "sw", "ta", "te", "tg", "th", "tk", "tl",
-        "tr", "tt", "uk", "ur", "uz", "vi", "yi", "yo", "yue", "zh",
+        "tr", "tt", "uk", "ur", "uz", "vi", "yi", "yo", "yue", "zh", "zh-TW",
     ]
+
+    static func whisperLanguageCode(for code: String) -> String {
+        code == "zh-TW" ? "zh" : code
+    }
 
     static func forProvider(isMultilingual: Bool, provider: ModelProvider = .whisper) -> [String: String] {
         if !isMultilingual {

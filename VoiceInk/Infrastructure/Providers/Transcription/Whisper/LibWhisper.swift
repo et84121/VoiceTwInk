@@ -37,7 +37,8 @@ actor WhisperContext {
 
         let selectedLanguage = language ?? "auto"
         if selectedLanguage != "auto" {
-            languageCString = Array(selectedLanguage.utf8CString)
+            let whisperCode = LanguageDictionary.whisperLanguageCode(for: selectedLanguage)
+            languageCString = Array(whisperCode.utf8CString)
             params.language = languageCString?.withUnsafeBufferPointer { ptr in
                 ptr.baseAddress
             }

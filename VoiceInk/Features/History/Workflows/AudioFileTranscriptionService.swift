@@ -103,7 +103,7 @@ class AudioTranscriptionService: ObservableObject {
 
             let permanentURLString = permanentURL.absoluteString
 
-            let originalText = cleanedText
+            let originalText = TraditionalChineseConverter.shared.convert(cleanedText)
             let enhancementConfiguration =
                 enhancementService
                 .flatMap { service in
@@ -127,10 +127,11 @@ class AudioTranscriptionService: ObservableObject {
                         text,
                         configuration: enhancementConfiguration
                     )
+                    let convertedEnhanced = TraditionalChineseConverter.shared.convert(enhancementResult.text)
                     let newTranscription = Transcription(
                         text: originalText,
                         duration: duration,
-                        enhancedText: enhancementResult.text,
+                        enhancedText: convertedEnhanced,
                         audioFileURL: permanentURLString,
                         transcriptionModelName: model.displayName,
                         aiEnhancementModelName: enhancementConfiguration.modelName

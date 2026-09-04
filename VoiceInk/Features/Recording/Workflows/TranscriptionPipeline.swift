@@ -143,13 +143,14 @@ class TranscriptionPipeline {
 
             let actualDuration = await AudioFileMetadata.duration(for: audioURL)
 
-            transcription.text = cleanedText
+            let convertedText = TraditionalChineseConverter.shared.convert(cleanedText)
+            transcription.text = convertedText
             transcription.duration = actualDuration
             transcription.transcriptionModelName = model.displayName
             transcription.transcriptionDuration = transcriptionDuration
             transcription.modeName = modeMetadata.name
             transcription.modeEmoji = modeMetadata.emoji
-            finalText = cleanedText
+            finalText = convertedText
 
             if !assistant.isFollowUp {
                 let shouldRespondInRecorder =
@@ -192,7 +193,8 @@ class TranscriptionPipeline {
                             configuration: resolvedEnhancementConfiguration,
                             contextSnapshot: contextSnapshot
                         )
-                        transcription.enhancedText = enhancementResult.text
+                        let convertedEnhanced = TraditionalChineseConverter.shared.convert(enhancementResult.text)
+                        transcription.enhancedText = convertedEnhanced
                         transcription.aiEnhancementModelName =
                             resolvedEnhancementConfiguration.modelName
                             ?? resolvedEnhancementConfiguration.provider?.defaultModel
@@ -200,7 +202,7 @@ class TranscriptionPipeline {
                         transcription.enhancementDuration = enhancementResult.duration
                         transcription.aiRequestSystemMessage = enhancementResult.systemMessage
                         transcription.aiRequestUserMessage = enhancementResult.userMessage
-                        finalText = enhancementResult.text
+                        finalText = convertedEnhanced
                     } catch {
                         let errorDescription = EnhancementFailureFormatter.description(for: error)
                         let failureMessage = EnhancementFailureFormatter.message(description: errorDescription)

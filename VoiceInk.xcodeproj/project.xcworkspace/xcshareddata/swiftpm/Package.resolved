@@ -1,5 +1,5 @@
 {
-  "originHash" : "15c38058afe4ec7fe9d718e5c988a04a0d0f495adc1485cf989bdc8b7a560ab7",
+  "originHash" : "fae1f1705b781d6bbf69413a92788cdda93193c0411e536ca9874a3732c3c28e",
   "pins" : [
     {
       "identity" : "axswift",
@@ -222,6 +222,15 @@
       "state" : {
         "revision" : "b38443e44d93eca770f2eb68e2a4d0fa100f9aa2",
         "version" : "1.3.0"
+      }
+    },
+    {
+      "identity" : "swiftyopencc",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/ddddxxx/SwiftyOpenCC",
+      "state" : {
+        "revision" : "64a4534c17480b15b87cfa114ffcc5aa26a2d35f",
+        "version" : "1.0.1"
       }
     },
     {

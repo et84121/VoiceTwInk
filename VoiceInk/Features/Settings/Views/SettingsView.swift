@@ -18,6 +18,7 @@ struct SettingsView: View {
     @AppStorage("restoreClipboardAfterPaste") private var restoreClipboardAfterPaste = true
     @AppStorage("clipboardRestoreDelay") private var clipboardRestoreDelay = 2.0
     @AppStorage(PasteMethod.userDefaultsKey) private var pasteMethodRawValue = PasteMethod.standard.rawValue
+    @AppStorage("useTraditionalChineseConversion") private var useTraditionalChineseConversion = true
     @AppStorage(AppAppearancePreference.userDefaultsKey) private var appAppearancePreference = AppAppearancePreference
         .system
     @AppStorage(AppLanguagePreference.userDefaultsKey) private var appLanguagePreference = AppLanguagePreference
@@ -187,6 +188,15 @@ struct SettingsView: View {
                         return
                     }
                     PasteMethod.setCurrent(method)
+                }
+
+                Toggle(isOn: $useTraditionalChineseConversion) {
+                    HStack(spacing: 4) {
+                        Text("Convert Simplified Chinese to Traditional (Taiwan)")
+                        InfoTip(
+                            "Runs OpenCC s2twp on the final transcript before paste/history. Catches simplified characters that the LLM language rule sometimes misses on short utterances. English content is unchanged. Toggle off if you want to preserve simplified Chinese input verbatim."
+                        )
+                    }
                 }
             }
 

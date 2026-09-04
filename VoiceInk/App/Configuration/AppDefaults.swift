@@ -35,6 +35,14 @@ enum AppDefaults {
             "clipboardRestoreDelay": 2.0,
             "useAppleScriptPaste": false,
 
+            // Output post-processing
+            "useTraditionalChineseConversion": true,
+
+            // Privacy HUD UI & Context
+            "privacyHUDCollapsed": false,
+            "useSelectedTextContext": true,
+            "useCustomVocabularyContext": true,
+
             // Audio & Media
             "isSystemMuteEnabled": true,
             "audioResumptionDelay": 0.0,
