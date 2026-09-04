@@ -32,7 +32,6 @@ playground.xcworkspace
 .build/
 build/
 .local-build/
-.local-dependencies/
 
 # CocoaPods
 #
@@ -101,3 +100,11 @@ Icon
 Network Trash Folder
 Temporary Items
 .apdisk
+
+# VoiceTwInk local build
+# Personal Apple Development team ID — populate from:
+#   security find-identity -v -p codesigning | grep "Apple Development"
+.local-team
+
+# Superpowers brainstorming visual companion session data
+.superpowers/ 

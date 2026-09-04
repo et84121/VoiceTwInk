@@ -3,17 +3,27 @@ DEPS_DIR := $(HOME)/VoiceInk-Dependencies
 WHISPER_CPP_DIR := $(DEPS_DIR)/whisper.cpp
 FRAMEWORK_PATH := $(WHISPER_CPP_DIR)/build-apple/whisper.xcframework
 LOCAL_DERIVED_DATA := $(CURDIR)/.local-build
-LOCAL_CODESIGN_IDENTITY ?=
-RUN_APP_NAME ?= VoiceInk
 
-.PHONY: all clean whisper setup build local check healthcheck help dev run release release-setup
+# Where the built .app gets deployed. /Applications is the standard macOS app
+# location (Spotlight / Launchpad index it, Dock-drag works naturally). On
+# personal Macs the user is in the admin group so /Applications is writable
+# without sudo; the fork explicitly does NOT keep an upstream commercial
+# `/Applications/VoiceInk.app` (CLAUDE.md mission) so there's no collision.
+INSTALL_DIR := /Applications
+
+# Apple Development team ID for the local-signed build. Read from .local-team
+# (gitignored) so personal identifiers don't end up in the public repo. Populate
+# once with the output of `security find-identity -v -p codesigning`.
+LOCAL_TEAM := $(shell cat .local-team 2>/dev/null | tr -d ' \r\n')
+
+.PHONY: all clean whisper setup build local check healthcheck help dev run relaunch
 
 # Default target
 all: check build
 
-# Development workflow
-dev: RUN_APP_NAME = VoiceInk Dev
-dev: build run
+# Development workflow — build + relaunch the running app so changes pick up
+# without needing to manually quit + reopen.
+dev: local relaunch
 
 # Prerequisites
 check:
@@ -47,47 +57,65 @@ setup: whisper
 build: setup
 	xcodebuild -project VoiceInk.xcodeproj -scheme VoiceInk -configuration Debug CODE_SIGN_IDENTITY="" build
 
-# Build locally with stable Apple Development signing when available.
+# Build for local use. The build itself is ad-hoc signed (so SPM dependencies
+# happy), then we re-sign just the outer .app wrapper with the user's free
+# Apple Development (Personal Team) cert. TCC matches the wrapper's designated
+# requirement, which is stable across rebuilds → Microphone / Accessibility
+# permissions persist instead of re-prompting every build.
 local: check setup
-	@echo "Building VoiceInk for local use (no Apple Developer certificate required)..."
+	@if [ -z "$(LOCAL_TEAM)" ]; then \
+		echo "Error: .local-team is missing or empty."; \
+		echo "Find your team ID with:"; \
+		echo "  security find-identity -v -p codesigning | grep 'Apple Development'"; \
+		echo "Then write the 10-char ID to .local-team, e.g.:"; \
+		echo "  echo 'XXXXXXXXXX' > .local-team"; \
+		exit 1; \
+	fi
+	@IDENTITY_HASH=$$(security find-identity -v -p codesigning | grep "Apple Development" | grep "$(LOCAL_TEAM)" | head -1 | awk '{print $$2}'); \
+	if [ -z "$$IDENTITY_HASH" ]; then \
+		echo "Error: No 'Apple Development' cert found in keychain for team $(LOCAL_TEAM)."; \
+		echo "Open Xcode → Settings → Accounts, sign in, and let it create the cert."; \
+		exit 1; \
+	fi
+	@echo "Building VoiceInk (ad-hoc) for local use..."
 	@rm -rf "$(LOCAL_DERIVED_DATA)"
-	@SIGNING_IDENTITY="$(LOCAL_CODESIGN_IDENTITY)"; \
-	if [ -z "$$SIGNING_IDENTITY" ]; then \
-		SIGNING_IDENTITIES=$$(security find-identity -v -p codesigning 2>/dev/null | awk '/"Apple Development: / { print $$2 }'); \
-		SIGNING_IDENTITY_COUNT=$$(printf '%s\n' "$$SIGNING_IDENTITIES" | awk 'NF { count++ } END { print count + 0 }'); \
-		if [ "$$SIGNING_IDENTITY_COUNT" -eq 1 ]; then \
-			SIGNING_IDENTITY=$$(printf '%s\n' "$$SIGNING_IDENTITIES" | awk 'NF { print; exit }'); \
-		elif [ "$$SIGNING_IDENTITY_COUNT" -gt 1 ]; then \
-			echo "Multiple Apple Development identities found; set LOCAL_CODESIGN_IDENTITY to choose one; using ad-hoc signing"; \
-		fi; \
-	fi; \
-	if [ -n "$$SIGNING_IDENTITY" ] && [ "$$SIGNING_IDENTITY" != "-" ]; then \
-		SIGNING_REQUIRED=YES; \
-		echo "Using stable local signing identity: $$SIGNING_IDENTITY"; \
-	else \
-		SIGNING_IDENTITY="-"; \
-		SIGNING_REQUIRED=NO; \
-		echo "Using ad-hoc signing (permissions may need approval after rebuilds)"; \
-	fi; \
-	xcodebuild -project VoiceInk.xcodeproj -scheme VoiceInk -configuration Release \
+	xcodebuild -project VoiceInk.xcodeproj -scheme VoiceInk -configuration Debug \
 		-derivedDataPath "$(LOCAL_DERIVED_DATA)" \
 		-xcconfig LocalBuild.xcconfig \
-		CODE_SIGN_IDENTITY="$$SIGNING_IDENTITY" \
-		CODE_SIGNING_REQUIRED="$$SIGNING_REQUIRED" \
+		-skipPackagePluginValidation \
+		-skipMacroValidation \
+		CODE_SIGN_IDENTITY="-" \
+		CODE_SIGNING_REQUIRED=NO \
 		CODE_SIGNING_ALLOWED=YES \
 		DEVELOPMENT_TEAM="" \
 		CODE_SIGN_ENTITLEMENTS="$(CURDIR)/VoiceInk/VoiceInk.local.entitlements" \
 		SWIFT_ACTIVE_COMPILATION_CONDITIONS='$$(inherited) LOCAL_BUILD' \
 		build
-	@APP_PATH="$(LOCAL_DERIVED_DATA)/Build/Products/Release/VoiceInk.app" && \
+	@APP_PATH=$$(find "$(LOCAL_DERIVED_DATA)/Build/Products/Debug" -maxdepth 1 -name "*.app" -type d | head -1) && \
 	if [ -d "$$APP_PATH" ]; then \
-		echo "Copying VoiceInk.app to ~/Downloads..."; \
-		rm -rf "$$HOME/Downloads/VoiceInk.app"; \
-		ditto "$$APP_PATH" "$$HOME/Downloads/VoiceInk.app"; \
-		xattr -cr "$$HOME/Downloads/VoiceInk.app"; \
+		mkdir -p "$(INSTALL_DIR)"; \
+		echo "Copying VoiceInk.app to $(INSTALL_DIR)..."; \
+		rm -rf "$(INSTALL_DIR)/VoiceInk.app"; \
+		ditto "$$APP_PATH" "$(INSTALL_DIR)/VoiceInk.app"; \
+		xattr -cr "$(INSTALL_DIR)/VoiceInk.app"; \
+		IDENTITY_HASH=$$(security find-identity -v -p codesigning | grep "Apple Development" | grep "$(LOCAL_TEAM)" | head -1 | awk '{print $$2}'); \
+		echo "Re-signing wrapper .app with Apple Development team $(LOCAL_TEAM)..."; \
+		codesign --force --sign "$$IDENTITY_HASH" \
+			--entitlements "$(CURDIR)/VoiceInk/VoiceInk.local.entitlements" \
+			--timestamp=none --generate-entitlement-der \
+			"$(INSTALL_DIR)/VoiceInk.app"; \
+		for stale in "$$HOME/Downloads/VoiceInk.app" "$$HOME/Applications/VoiceInk.app"; do \
+			if [ -d "$$stale" ] && [ "$$stale" != "$(INSTALL_DIR)/VoiceInk.app" ]; then \
+				echo "Removing stale $$stale from older deploy location..."; \
+				rm -rf "$$stale"; \
+			fi; \
+		done; \
 		echo ""; \
-		echo "Build complete! App saved to: ~/Downloads/VoiceInk.app"; \
-		echo "Run with: open ~/Downloads/VoiceInk.app"; \
+		echo "Signature:"; \
+		codesign -dvv "$(INSTALL_DIR)/VoiceInk.app" 2>&1 | grep -E "Authority|TeamIdentifier|Identifier|Signature" | head -6; \
+		echo ""; \
+		echo "Build complete! App saved to: $(INSTALL_DIR)/VoiceInk.app"; \
+		echo "Run with: open $(INSTALL_DIR)/VoiceInk.app"; \
 		echo ""; \
 		echo "Limitations of local builds:"; \
 		echo "  - No iCloud dictionary sync"; \
@@ -97,34 +125,33 @@ local: check setup
 		exit 1; \
 	fi
 
+# Quit any running instance and relaunch from $(INSTALL_DIR)/VoiceInk.app.
+# Use after `make local` to pick up freshly built code without losing
+# macOS Microphone / Accessibility permissions (stable signing means TCC
+# sees the new build as the same app).
+relaunch:
+	@echo "Restarting VoiceInk..."
+	@osascript -e 'quit app "VoiceInk"' 2>/dev/null || true
+	@sleep 1
+	@open "$(INSTALL_DIR)/VoiceInk.app"
+	@echo "Launched $(INSTALL_DIR)/VoiceInk.app"
+
 # Run application
 run:
-	@if [ -d "$$HOME/Downloads/$(RUN_APP_NAME).app" ]; then \
-		echo "Opening ~/Downloads/$(RUN_APP_NAME).app..."; \
-		open "$$HOME/Downloads/$(RUN_APP_NAME).app"; \
+	@if [ -d "$(INSTALL_DIR)/VoiceInk.app" ]; then \
+		echo "Opening $(INSTALL_DIR)/VoiceInk.app..."; \
+		open "$(INSTALL_DIR)/VoiceInk.app"; \
 	else \
-		echo "Looking for $(RUN_APP_NAME).app in DerivedData..."; \
-		APP_PATH=$$(find "$$HOME/Library/Developer/Xcode/DerivedData" -name "$(RUN_APP_NAME).app" -type d | head -1) && \
+		echo "Looking for VoiceInk.app in DerivedData..."; \
+		APP_PATH=$$(find "$$HOME/Library/Developer/Xcode/DerivedData" -name "VoiceInk.app" -type d | head -1) && \
 		if [ -n "$$APP_PATH" ]; then \
 			echo "Found app at: $$APP_PATH"; \
 			open "$$APP_PATH"; \
 		else \
-			echo "$(RUN_APP_NAME).app not found. Build it with 'make local' or use 'make dev' for the development app."; \
+			echo "VoiceInk.app not found. Please run 'make build' or 'make local' first."; \
 			exit 1; \
 		fi; \
 	fi
-
-# Build a signed, notarized DMG and matching local Sparkle Appcast.
-release: whisper
-	@if [ -n "$(NOTES)" ]; then \
-		./scripts/release.sh --notes "$(NOTES)" $(RELEASE_ARGS); \
-	else \
-		./scripts/release.sh $(RELEASE_ARGS); \
-	fi
-
-# Store Apple's notarization credentials securely in Keychain.
-release-setup:
-	@./scripts/setup-release-notarization.sh
 
 # Cleanup
 clean:
@@ -139,12 +166,10 @@ help:
 	@echo "  whisper            Clone and build whisper.cpp XCFramework"
 	@echo "  setup              Copy whisper XCFramework to VoiceInk project"
 	@echo "  build              Build the VoiceInk Xcode project"
-	@echo "  local              Build locally with stable signing when available"
-	@echo "    LOCAL_CODESIGN_IDENTITY=<SHA or name> overrides automatic Apple Development detection"
+	@echo "  local              Build for local use (signed with your free Apple Development team — see .local-team)"
 	@echo "  run                Launch the built VoiceInk app"
-	@echo "  dev                Build and run the app (for development)"
-	@echo "  release            Build DMG and Appcast using release-notes/<version>.html"
-	@echo "  release-setup      Store notarization credentials in Keychain"
+	@echo "  relaunch           Quit any running instance and relaunch from ~/Downloads/VoiceInk.app"
+	@echo "  dev                Build then relaunch (daily-driver workflow)"
 	@echo "  all                Run full build process (default)"
 	@echo "  clean              Remove build artifacts"
 	@echo "  help               Show this help message"
