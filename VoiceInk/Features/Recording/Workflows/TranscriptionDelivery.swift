@@ -164,10 +164,11 @@ final class TranscriptionDelivery {
         let pasteTask = CursorPaster.startPasteAtCursor(pastedText)
 
         let autoSendKey = output.outputMode == .paste ? output.autoSendKey : .none
+        let isSimulateTyping = PasteMethod.current() == .simulateTyping
         Task { @MainActor in
             _ = await pasteTask.value
 
-            if autoSendKey.isEnabled {
+            if autoSendKey.isEnabled, !isSimulateTyping {
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 CursorPaster.performAutoSend(autoSendKey)
             }

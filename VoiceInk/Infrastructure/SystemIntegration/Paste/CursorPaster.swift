@@ -45,6 +45,10 @@ class CursorPaster {
 
     @MainActor
     private static func performPasteSession(_ text: String) async -> PasteResult {
+        if PasteMethod.current() == .simulateTyping {
+            return await typeAtCursor(text)
+        }
+
         let pasteboard = NSPasteboard.general
         let shouldRestoreClipboard = UserDefaults.standard.bool(forKey: "restoreClipboardAfterPaste")
         let savedContents = shouldRestoreClipboard ? snapshotClipboard(from: pasteboard) : []
@@ -209,6 +213,64 @@ class CursorPaster {
         vUp.post(tap: .cghidEventTap)
         await wait(pasteShortcutEventDelay)
         cmdUp.post(tap: .cghidEventTap)
+
+        return .commandPosted
+    }
+
+    // MARK: - Simulated typing
+
+    private static let typingInterCharDelay: TimeInterval = 0.005
+
+    @MainActor
+    private static func typeAtCursor(_ text: String) async -> PasteResult {
+        guard AXIsProcessTrusted() else {
+            logger.error("Accessibility permission required for simulated typing")
+            return .commandNotPosted
+        }
+
+        let source = CGEventSource(stateID: .privateState)
+        for char in text {
+            // Newlines must go in as Shift+Return, not as raw \n unicode injection.
+            // Otherwise chat-style inputs (Claude CC, Slack, etc.) treat the Enter
+            // keystroke as a submit and prematurely send mid-transcript paragraphs
+            // (OPA-119).
+            if char == "\n" {
+                guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: 0x24, keyDown: true),
+                    let keyUp = CGEvent(keyboardEventSource: source, virtualKey: 0x24, keyDown: false)
+                else {
+                    logger.error("Failed to create Shift+Return key events")
+                    continue
+                }
+                keyDown.flags = .maskShift
+                keyUp.flags = .maskShift
+                keyDown.post(tap: .cghidEventTap)
+                keyUp.post(tap: .cghidEventTap)
+                await wait(typingInterCharDelay)
+                continue
+            }
+
+            let str = String(char)
+            let utf16 = Array(str.utf16)
+
+            guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true),
+                let keyUp = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false)
+            else {
+                logger.error("Failed to create typing key events for char: \(str, privacy: .public)")
+                continue
+            }
+
+            utf16.withUnsafeBufferPointer { buf in
+                if let base = buf.baseAddress {
+                    keyDown.keyboardSetUnicodeString(stringLength: utf16.count, unicodeString: base)
+                    keyUp.keyboardSetUnicodeString(stringLength: utf16.count, unicodeString: base)
+                }
+            }
+
+            keyDown.post(tap: .cghidEventTap)
+            keyUp.post(tap: .cghidEventTap)
+
+            await wait(typingInterCharDelay)
+        }
 
         return .commandPosted
     }
