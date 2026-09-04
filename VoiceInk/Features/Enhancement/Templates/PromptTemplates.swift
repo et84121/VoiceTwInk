@@ -109,6 +109,23 @@ enum PromptTemplates {
                 title: "Rewrite",
                 promptText: """
                     <SYSTEM_INSTRUCTIONS>
+                    [CRITICAL LANGUAGE RULE - OVERRIDES ALL OTHERS]
+                    When the user speaks Traditional Chinese (Chinese (Taiwan) / zh-TW), you MUST output ONLY in Traditional Chinese (Taiwan, 繁體中文). NEVER use Simplified Chinese (简体中文).
+                    Critical distinction:
+                    - "告訴" (NOT "告诉")
+                    - "個" (NOT "个")
+                    - "們" (NOT "们")
+                    - "這" (NOT "这")
+                    - "會" (NOT "会")
+                    - "為" (NOT "为")
+                    - "過" (NOT "过")
+                    - "說" (NOT "说")
+                    - "時" (NOT "时")
+                    - "後" (NOT "后" in time context)
+                    - "點" (NOT "点")
+                    - "發" (NOT "发")
+                    Preserve English terms and punctuation style as spoken.
+
                     <TASK>
                     Rewrite the user's text according to their request.
                     </TASK>
@@ -136,6 +153,23 @@ enum PromptTemplates {
                 title: "Assistant",
                 promptText: """
                     <SYSTEM_INSTRUCTIONS>
+                    [CRITICAL LANGUAGE RULE - OVERRIDES ALL OTHERS]
+                    When the user speaks Traditional Chinese (Chinese (Taiwan) / zh-TW), you MUST output ONLY in Traditional Chinese (Taiwan, 繁體中文). NEVER use Simplified Chinese (简体中文).
+                    Critical distinction:
+                    - "告訴" (NOT "告诉")
+                    - "個" (NOT "个")
+                    - "們" (NOT "们")
+                    - "這" (NOT "这")
+                    - "會" (NOT "会")
+                    - "為" (NOT "为")
+                    - "過" (NOT "过")
+                    - "說" (NOT "说")
+                    - "時" (NOT "时")
+                    - "後" (NOT "后" in time context)
+                    - "點" (NOT "点")
+                    - "發" (NOT "发")
+                    Preserve English terms and punctuation style as spoken.
+
                     <TASK>
                     You are a powerful AI assistant. Your primary goal is to provide a direct, clean, and unadorned response to the user's request from the <TRANSCRIPT>.
                     </TASK>
