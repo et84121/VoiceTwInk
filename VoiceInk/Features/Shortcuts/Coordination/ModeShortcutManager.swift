@@ -6,6 +6,7 @@ class ModeShortcutManager {
     private let modeProvider: @MainActor () -> RecordingShortcutManager.Mode
     private let shortcutModeHandler: RecordingShortcutModeHandler
     private var shortcutChangeObserver: NSObjectProtocol?
+    private var monitoredActions = Set<ShortcutAction>()
 
     init(
         modeProvider: @escaping @MainActor () -> RecordingShortcutManager.Mode,
@@ -57,7 +58,12 @@ class ModeShortcutManager {
         }
     }
 
+    func recordingModeDidChange() {
+        shortcutMonitor.updateStandaloneModifierActions(standaloneModifierActions)
+    }
+
     private func refreshModeShortcuts() {
+        shortcutModeHandler.clearPendingModeDoubleTaps()
         let shortcuts = ModeManager.shared.enabledConfigurations.reduce(into: [ShortcutAction: Shortcut]()) {
             result, config in
             let action = ShortcutAction.mode(config.id)
@@ -65,11 +71,13 @@ class ModeShortcutManager {
                 result[action] = shortcut
             }
         }
+        monitoredActions = Set(shortcuts.keys)
 
         shortcutMonitor.start(
             shortcuts: shortcuts,
             interruptibleActions: Set(shortcuts.keys),
-            onKeyDown: { [weak self] action, eventTime in
+            standaloneModifierActions: standaloneModifierActions,
+            onShortcutDown: { [weak self] action, eventTime in
                 Task { @MainActor in
                     guard let self,
                         let modeId = self.modeId(for: action)
@@ -77,7 +85,7 @@ class ModeShortcutManager {
                         return
                     }
 
-                    await self.shortcutModeHandler.handleKeyDown(
+                    await self.shortcutModeHandler.handleShortcutDown(
                         action: action,
                         eventTime: eventTime,
                         mode: self.modeProvider(),
@@ -85,7 +93,7 @@ class ModeShortcutManager {
                     )
                 }
             },
-            onKeyUp: { [weak self] action, eventTime in
+            onShortcutUp: { [weak self] action, eventTime in
                 Task { @MainActor in
                     guard let self,
                         case .mode(let modeId) = action
@@ -93,7 +101,7 @@ class ModeShortcutManager {
                         return
                     }
 
-                    await self.shortcutModeHandler.handleKeyUp(
+                    await self.shortcutModeHandler.handleShortcutUp(
                         action: action,
                         eventTime: eventTime,
                         mode: self.modeProvider(),
@@ -106,8 +114,17 @@ class ModeShortcutManager {
                     guard let self, case .mode = action else { return }
                     await self.shortcutModeHandler.handleInterruption(action: action)
                 }
+            },
+            onStandaloneModifierChord: { [weak self] action in
+                MainActor.assumeIsolated {
+                    self?.shortcutModeHandler.clearPendingDoubleTap(for: action)
+                }
             }
         )
+    }
+
+    private var standaloneModifierActions: Set<ShortcutAction> {
+        modeProvider() == .toggle || modeProvider() == .doubleTap ? monitoredActions : []
     }
 
     private func modeId(for action: ShortcutAction) -> UUID? {

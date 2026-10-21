@@ -8,6 +8,9 @@ final class ShortcutMonitor {
         case keyDown
         case keyUp
         case flagsChanged
+        case mouseDown
+        case mouseDragged
+        case mouseUp
     }
 
     private struct ShortcutState {
@@ -15,13 +18,18 @@ final class ShortcutMonitor {
         var isDown = false
         var pressedAt: TimeInterval?
         var isInterrupted = false
+        var requiresStandaloneRelease = false
     }
 
     private var shortcuts: [ShortcutAction: ShortcutState] = [:]
+    private var pressedKeyCodes = Set<UInt16>()
+    private var suppressedMouseButtons = Set<UInt16>()
     private var interruptibleActions: Set<ShortcutAction> = []
-    private var onKeyDown: ((ShortcutAction, TimeInterval) -> Void)?
-    private var onKeyUp: ((ShortcutAction, TimeInterval) -> Void)?
+    private var standaloneModifierActions: Set<ShortcutAction> = []
+    private var onShortcutDown: ((ShortcutAction, TimeInterval) -> Void)?
+    private var onShortcutUp: ((ShortcutAction, TimeInterval) -> Void)?
     private var onShortcutInterrupted: ((ShortcutAction, TimeInterval) -> Void)?
+    private var onStandaloneModifierChord: ((ShortcutAction) -> Void)?
     private var eventTap: CFMachPort?
     private var eventTapRunLoopSource: CFRunLoopSource?
     private let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "ShortcutMonitor")
@@ -36,9 +44,11 @@ final class ShortcutMonitor {
     func start(
         shortcuts: [ShortcutAction: Shortcut],
         interruptibleActions: Set<ShortcutAction> = [],
-        onKeyDown: @escaping (ShortcutAction, TimeInterval) -> Void,
-        onKeyUp: @escaping (ShortcutAction, TimeInterval) -> Void,
-        onShortcutInterrupted: ((ShortcutAction, TimeInterval) -> Void)? = nil
+        standaloneModifierActions: Set<ShortcutAction> = [],
+        onShortcutDown: @escaping (ShortcutAction, TimeInterval) -> Void,
+        onShortcutUp: @escaping (ShortcutAction, TimeInterval) -> Void,
+        onShortcutInterrupted: ((ShortcutAction, TimeInterval) -> Void)? = nil,
+        onStandaloneModifierChord: ((ShortcutAction) -> Void)? = nil
     ) -> Bool {
         stop()
 
@@ -51,11 +61,17 @@ final class ShortcutMonitor {
         }
 
         self.interruptibleActions = interruptibleActions
-        self.onKeyDown = onKeyDown
-        self.onKeyUp = onKeyUp
+        self.standaloneModifierActions = standaloneModifierActions
+        self.onShortcutDown = onShortcutDown
+        self.onShortcutUp = onShortcutUp
         self.onShortcutInterrupted = onShortcutInterrupted
+        self.onStandaloneModifierChord = onStandaloneModifierChord
 
         return installEventTap()
+    }
+
+    func updateStandaloneModifierActions(_ actions: Set<ShortcutAction>) {
+        standaloneModifierActions = actions
     }
 
     func stop() {
@@ -70,10 +86,14 @@ final class ShortcutMonitor {
         }
 
         shortcuts = [:]
+        pressedKeyCodes = []
+        suppressedMouseButtons = []
         interruptibleActions = []
-        onKeyDown = nil
-        onKeyUp = nil
+        standaloneModifierActions = []
+        onShortcutDown = nil
+        onShortcutUp = nil
         onShortcutInterrupted = nil
+        onStandaloneModifierChord = nil
     }
 
     private func installEventTap() -> Bool {
@@ -124,51 +144,82 @@ final class ShortcutMonitor {
     }
 
     private func handleCGEvent(type: CGEventType, event: CGEvent) -> Bool {
+        guard UserSessionInputPolicy.allowsShortcutHandling else {
+            clearPressedShortcutState()
+            return false
+        }
+
         guard let eventKind = EventKind(type) else {
             return false
         }
 
-        let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+        let inputCode: UInt16
+        switch eventKind {
+        case .keyDown, .keyUp, .flagsChanged:
+            inputCode = UInt16(clamping: event.getIntegerValueField(.keyboardEventKeycode))
+        case .mouseDown, .mouseDragged, .mouseUp:
+            inputCode = UInt16(clamping: event.getIntegerValueField(.mouseEventButtonNumber))
+        }
+
         let modifierFlags = NSEvent.ModifierFlags(rawValue: UInt(event.flags.rawValue))
         return handleEvent(
             kind: eventKind,
-            keyCode: keyCode,
+            inputCode: inputCode,
             modifierFlags: modifierFlags,
             eventTime: ProcessInfo.processInfo.systemUptime
         )
     }
 
     private func resetPressedShortcutsAfterTapInterruption() {
-        let eventTime = ProcessInfo.processInfo.systemUptime
-        let pressedActions = shortcuts.compactMap { action, state in
-            state.isDown ? action : nil
-        }
+        releasePressedShortcuts(eventTime: ProcessInfo.processInfo.systemUptime)
+    }
 
-        guard !pressedActions.isEmpty else {
-            return
-        }
+    private func clearPressedShortcutState() {
+        releasePressedShortcuts(eventTime: ProcessInfo.processInfo.systemUptime)
+        suppressedMouseButtons.removeAll()
+    }
 
-        for action in pressedActions {
-            if var state = shortcuts[action] {
-                state.isDown = false
-                state.pressedAt = nil
-                state.isInterrupted = false
-                shortcuts[action] = state
+    private func releasePressedShortcuts(eventTime: TimeInterval) {
+        for action in Array(shortcuts.keys) {
+            guard var state = shortcuts[action] else { continue }
+            let shouldDispatchUp = state.isDown && !state.requiresStandaloneRelease
+            state.isDown = false
+            state.pressedAt = nil
+            state.isInterrupted = false
+            state.requiresStandaloneRelease = false
+            shortcuts[action] = state
+            if shouldDispatchUp {
+                dispatchShortcutUp(for: action, eventTime: eventTime)
             }
-            dispatchKeyUp(for: action, eventTime: eventTime)
         }
+        pressedKeyCodes.removeAll()
     }
 
     private func handleEvent(
         kind: EventKind,
-        keyCode: UInt16,
+        inputCode: UInt16,
         modifierFlags: NSEvent.ModifierFlags,
         eventTime: TimeInterval
     ) -> Bool {
-        var shouldSuppress = false
+        var shouldSuppress: Bool
+        switch kind {
+        case .mouseDragged:
+            shouldSuppress = suppressedMouseButtons.contains(inputCode)
+        case .mouseUp:
+            shouldSuppress = suppressedMouseButtons.remove(inputCode) != nil
+        case .keyDown, .keyUp, .flagsChanged, .mouseDown:
+            shouldSuppress = false
+        }
+
+        updatePressedKeyCodes(kind: kind, inputCode: inputCode)
+        invalidateStandaloneModifierCandidateForKeyboardEvent(
+            kind: kind,
+            inputCode: inputCode,
+            modifierFlags: modifierFlags
+        )
 
         if kind == .keyDown {
-            handleShortcutInterruptions(keyCode: keyCode, eventTime: eventTime)
+            handleShortcutInterruptions(keyCode: inputCode, eventTime: eventTime)
         }
 
         for action in Array(shortcuts.keys) {
@@ -181,40 +232,61 @@ final class ShortcutMonitor {
                     action: action,
                     state: state,
                     kind: kind,
-                    keyCode: keyCode,
+                    keyCode: inputCode,
                     modifierFlags: modifierFlags,
                     eventTime: eventTime
                 )
                 continue
             }
 
-            let transition = transitionForKeyShortcut(
-                state.shortcut,
-                isDown: state.isDown,
-                kind: kind,
-                keyCode: keyCode,
-                modifierFlags: modifierFlags
-            )
+            let transition: ShortcutTransition
+            switch state.shortcut.kind {
+            case .key:
+                transition = transitionForKeyShortcut(
+                    state.shortcut,
+                    isDown: state.isDown,
+                    kind: kind,
+                    keyCode: inputCode,
+                    modifierFlags: modifierFlags
+                )
+            case .mouseButton:
+                transition = transitionForMouseShortcut(
+                    state.shortcut,
+                    isDown: state.isDown,
+                    kind: kind,
+                    buttonNumber: inputCode,
+                    modifierFlags: modifierFlags
+                )
+            case .modifierOnly:
+                transition = .none
+            }
 
             switch transition {
             case .none:
                 break
             case .suppress:
-                shouldSuppress = true
+                if kind != .flagsChanged {
+                    shouldSuppress = true
+                }
             case .keyDown:
                 state.isDown = true
                 state.pressedAt = eventTime
                 state.isInterrupted = false
                 shortcuts[action] = state
+                if state.shortcut.kind == .mouseButton {
+                    suppressedMouseButtons.insert(inputCode)
+                }
                 shouldSuppress = true
-                dispatchKeyDown(for: action, eventTime: eventTime)
+                dispatchShortcutDown(for: action, eventTime: eventTime)
             case .keyUp:
                 state.isDown = false
                 state.pressedAt = nil
                 state.isInterrupted = false
                 shortcuts[action] = state
-                shouldSuppress = true
-                dispatchKeyUp(for: action, eventTime: eventTime)
+                if kind != .flagsChanged {
+                    shouldSuppress = true
+                }
+                dispatchShortcutUp(for: action, eventTime: eventTime)
             }
         }
 
@@ -254,6 +326,39 @@ final class ShortcutMonitor {
                 forKeyCode: shortcut.keyCode
             )
             return currentFlags.isSuperset(of: shortcut.modifierFlags) ? .suppress : .keyUp
+        case .mouseDown, .mouseDragged, .mouseUp:
+            return .none
+        }
+    }
+
+    private func transitionForMouseShortcut(
+        _ shortcut: Shortcut,
+        isDown: Bool,
+        kind: EventKind,
+        buttonNumber: UInt16,
+        modifierFlags: NSEvent.ModifierFlags
+    ) -> ShortcutTransition {
+        switch kind {
+        case .mouseDown:
+            guard shortcut.matchesMouseEvent(
+                buttonNumber: buttonNumber,
+                modifierFlags: modifierFlags
+            ) else {
+                return .none
+            }
+
+            return isDown ? .suppress : .keyDown
+        case .mouseUp:
+            return isDown && buttonNumber == shortcut.keyCode ? .keyUp : .none
+        case .flagsChanged:
+            guard isDown else {
+                return .none
+            }
+
+            let currentFlags = Shortcut.normalizedModifierFlags(modifierFlags, forKeyCode: nil)
+            return currentFlags.isSuperset(of: shortcut.modifierFlags) ? .suppress : .keyUp
+        case .keyDown, .keyUp, .mouseDragged:
+            return .none
         }
     }
 
@@ -273,11 +378,22 @@ final class ShortcutMonitor {
 
         if state.isDown {
             if state.shortcut.shouldReleaseModifierEvent(keyCode: keyCode, modifierFlags: modifierFlags) {
+                let shouldTrigger =
+                    state.requiresStandaloneRelease
+                    && !state.isInterrupted
+                let shouldDispatchUp = !state.requiresStandaloneRelease
+                let pressedAt = state.pressedAt
                 state.isDown = false
                 state.pressedAt = nil
                 state.isInterrupted = false
+                state.requiresStandaloneRelease = false
                 shortcuts[action] = state
-                dispatchKeyUp(for: action, eventTime: eventTime)
+                if shouldTrigger, let pressedAt {
+                    dispatchShortcutDown(for: action, eventTime: pressedAt)
+                    dispatchShortcutUp(for: action, eventTime: eventTime)
+                } else if shouldDispatchUp {
+                    dispatchShortcutUp(for: action, eventTime: eventTime)
+                }
             }
 
             return
@@ -286,15 +402,64 @@ final class ShortcutMonitor {
         if state.shortcut.matchesModifierEvent(keyCode: keyCode, modifierFlags: modifierFlags) {
             state.isDown = true
             state.pressedAt = eventTime
-            state.isInterrupted = false
+            state.requiresStandaloneRelease = standaloneModifierActions.contains(action)
+            state.isInterrupted = state.requiresStandaloneRelease && !pressedKeyCodes.isEmpty
             shortcuts[action] = state
-            dispatchKeyDown(for: action, eventTime: eventTime)
+            if !state.requiresStandaloneRelease {
+                dispatchShortcutDown(for: action, eventTime: eventTime)
+            }
+        }
+    }
+
+    private func updatePressedKeyCodes(kind: EventKind, inputCode: UInt16) {
+        switch kind {
+        case .keyDown:
+            pressedKeyCodes.insert(inputCode)
+        case .keyUp:
+            pressedKeyCodes.remove(inputCode)
+        case .flagsChanged, .mouseDown, .mouseDragged, .mouseUp:
+            break
+        }
+    }
+
+    private func invalidateStandaloneModifierCandidateForKeyboardEvent(
+        kind: EventKind,
+        inputCode: UInt16,
+        modifierFlags: NSEvent.ModifierFlags
+    ) {
+        guard kind == .keyDown || kind == .keyUp || kind == .flagsChanged else {
+            return
+        }
+
+        for action in Array(shortcuts.keys) {
+            guard var state = shortcuts[action],
+                state.isDown,
+                state.requiresStandaloneRelease,
+                !state.isInterrupted
+            else {
+                continue
+            }
+
+            let isReleaseEvent = kind == .flagsChanged
+                && state.shortcut.shouldReleaseModifierEvent(
+                    keyCode: inputCode,
+                    modifierFlags: modifierFlags
+                )
+            if !isReleaseEvent {
+                state.isInterrupted = true
+                shortcuts[action] = state
+            }
         }
     }
 
     private func handleShortcutInterruptions(keyCode: UInt16, eventTime: TimeInterval) {
         guard !Shortcut.isModifierKeyCode(keyCode) else {
             return
+        }
+
+        for action in standaloneModifierActions {
+            guard shortcuts[action]?.shortcut.isModifierOnly == true else { continue }
+            onStandaloneModifierChord?(action)
         }
 
         for action in interruptibleActions {
@@ -314,15 +479,15 @@ final class ShortcutMonitor {
         }
     }
 
-    private func dispatchKeyDown(for action: ShortcutAction, eventTime: TimeInterval) {
-        DispatchQueue.main.async { [onKeyDown] in
-            onKeyDown?(action, eventTime)
+    private func dispatchShortcutDown(for action: ShortcutAction, eventTime: TimeInterval) {
+        DispatchQueue.main.async { [onShortcutDown] in
+            onShortcutDown?(action, eventTime)
         }
     }
 
-    private func dispatchKeyUp(for action: ShortcutAction, eventTime: TimeInterval) {
-        DispatchQueue.main.async { [onKeyUp] in
-            onKeyUp?(action, eventTime)
+    private func dispatchShortcutUp(for action: ShortcutAction, eventTime: TimeInterval) {
+        DispatchQueue.main.async { [onShortcutUp] in
+            onShortcutUp?(action, eventTime)
         }
     }
 
@@ -336,6 +501,9 @@ final class ShortcutMonitor {
         CGEventType.keyDown,
         CGEventType.keyUp,
         CGEventType.flagsChanged,
+        CGEventType.otherMouseDown,
+        CGEventType.otherMouseDragged,
+        CGEventType.otherMouseUp,
     ].reduce(CGEventMask(0)) { mask, type in
         mask | (CGEventMask(1) << Int(type.rawValue))
     }
@@ -350,6 +518,12 @@ private extension ShortcutMonitor.EventKind {
             self = .keyUp
         case .flagsChanged:
             self = .flagsChanged
+        case .otherMouseDown:
+            self = .mouseDown
+        case .otherMouseDragged:
+            self = .mouseDragged
+        case .otherMouseUp:
+            self = .mouseUp
         default:
             return nil
         }

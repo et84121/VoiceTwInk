@@ -4,7 +4,7 @@
   <p>Privacy-auditable, Traditional Chinese tuned, build-from-source-only fork of VoiceInk.</p>
 
   [![License](https://img.shields.io/badge/License-GPL%20v3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
-  ![Platform](https://img.shields.io/badge/platform-macOS%2014.0%2B-brightgreen)
+  ![Platform](https://img.shields.io/badge/platform-macOS%2015.0%2B-brightgreen)
   [![Fork of](https://img.shields.io/badge/fork%20of-Beingpax%2FVoiceInk-orange)](https://github.com/Beingpax/VoiceInk)
 
   <p><strong>繁體中文版</strong> → <a href="./README.zh-TW.md">README.zh-TW.md</a></p>
@@ -53,14 +53,14 @@ make dev         # build + relaunch running VoiceInk (preferred for daily iterat
 
 Details: [BUILDING.md](./BUILDING.md) for first-time setup, [CLAUDE.md → Build and first-run](./CLAUDE.md#build-and-first-run) for the hybrid signing rationale.
 
-### 4. Simulate Typing Mode — bypass Claude Code CLI's `[Pasted text]` collapse
+### 4. Direct Typing — bypass Claude Code CLI's `[Pasted text]` collapse
 
-Claude Code CLI auto-collapses any large paste into `[Pasted text +N lines]`, making inline review impossible before submitting. VoiceTwInk adds a Settings toggle that swaps the paste pipeline for per-character `CGEventKeyboardSetUnicodeString` injection, simulating real typing.
+Claude Code CLI auto-collapses any large paste into `[Pasted text +N lines]`, making inline review impossible before submitting. Pick **Settings → Paste Method → Direct Typing** to inject the transcript as Unicode keyboard events instead of a clipboard paste.
 
-When enabled, the toggle also:
+This used to be a fork patch (Simulate Typing, OPA-115 / OPA-119). Since the upstream v2.22 sync it uses upstream's own Direct Typing method; the fork only migrates the old setting. Direct Typing:
 - **Bypasses macOS IME** — 注音 / Bopomofo input methods do not intercept the injected characters
-- **Force-disables AutoSend** — review and edit the transcript before manually pressing Enter
-- **Translates `\n` to Shift+Return** — preserves paragraph structure without prematurely submitting in chat-style apps like Slack, Discord, Claude Code CLI
+- **Sends `\n` as a shifted line break** — keeps paragraph structure without a physical Return
+- **Leaves Auto Send to you** — Auto Send only fires if you enable it for the active mode
 
 Details: [FORK-CHANGES.md § 4. Simulate Typing Mode](./FORK-CHANGES.md#4-simulate-typing-mode).
 
@@ -93,7 +93,7 @@ Full audit: [CLAUDE.md → Privacy audit summary](./CLAUDE.md#privacy-audit-summ
 Prerequisites:
 - Xcode (free, from Mac App Store) with your Apple ID added under Settings → Accounts — this creates the Personal Team cert
 - A `.local-team` file in the repo root containing your Apple Developer Team ID (this file is gitignored)
-- macOS 14.0 or later
+- macOS 15.0 or later
 
 ```bash
 make check       # verify toolchain

@@ -22,25 +22,18 @@ class RecordingShortcutManager: ObservableObject {
         didSet {
             UserDefaults.standard.set(primaryRecordingShortcutMode.rawValue, forKey: "primaryRecordingShortcutMode")
             primaryRecordingShortcutModeSource.primaryMode = primaryRecordingShortcutMode
+            shortcutModeHandler.resetShortcutState(for: .primaryRecording)
+            modeShortcutManager.recordingModeDidChange()
+            updateStandaloneModifierActions()
         }
     }
     @Published var secondaryRecordingShortcutMode: Mode {
         didSet {
             UserDefaults.standard.set(secondaryRecordingShortcutMode.rawValue, forKey: "secondaryRecordingShortcutMode")
+            shortcutModeHandler.resetShortcutState(for: .secondaryRecording)
+            updateStandaloneModifierActions()
         }
     }
-    @Published var isMiddleClickToggleEnabled: Bool {
-        didSet {
-            UserDefaults.standard.set(isMiddleClickToggleEnabled, forKey: "isMiddleClickToggleEnabled")
-            refreshShortcutMonitoring()
-        }
-    }
-    @Published var middleClickActivationDelay: Int {
-        didSet {
-            UserDefaults.standard.set(middleClickActivationDelay, forKey: "middleClickActivationDelay")
-        }
-    }
-
     private var engine: VoiceInkEngine
     private var recorderUIManager: RecorderUIManager
     private var recorderPanelShortcutManager: RecorderPanelShortcutManager
@@ -50,25 +43,18 @@ class RecordingShortcutManager: ObservableObject {
     private let shortcutModeHandler: RecordingShortcutModeHandler
     private let primaryRecordingShortcutModeSource: RecordingShortcutModeSource
 
-    // MARK: - Helper Properties
-    private var canHandleShortcutAction: Bool {
-        Self.canHandleShortcutAction(for: engine.recordingState)
-    }
-
-    // Middle-click event monitoring
-    private var middleClickMonitors: [Any?] = []
-    private var middleClickTask: Task<Void, Never>?
-
     enum Mode: String, CaseIterable {
         case toggle = "toggle"
         case pushToTalk = "pushToTalk"
         case hybrid = "hybrid"
+        case doubleTap = "doubleTap"
 
         var displayName: String {
             switch self {
             case .toggle: return String(localized: "Toggle")
             case .pushToTalk: return String(localized: "Push to Talk")
             case .hybrid: return String(localized: "Hybrid")
+            case .doubleTap: return String(localized: "Double Tap")
             }
         }
     }
@@ -108,9 +94,6 @@ class RecordingShortcutManager: ObservableObject {
         self.secondaryRecordingShortcutMode = ShortcutMigration.migrateShortcutMode(
             for: .secondaryRecording
         )
-
-        self.isMiddleClickToggleEnabled = UserDefaults.standard.bool(forKey: "isMiddleClickToggleEnabled")
-        self.middleClickActivationDelay = UserDefaults.standard.integer(forKey: "middleClickActivationDelay")
 
         let shortcutModeHandler = RecordingShortcutModeHandler(
             canHandleShortcutAction: {
@@ -166,41 +149,6 @@ class RecordingShortcutManager: ObservableObject {
         removeAllMonitoring()
 
         refreshShortcutMonitor()
-        setupMiddleClickMonitoring()
-    }
-
-    private func setupMiddleClickMonitoring() {
-        guard isMiddleClickToggleEnabled else { return }
-
-        // Mouse Down
-        let downMonitor = NSEvent.addGlobalMonitorForEvents(matching: .otherMouseDown) { [weak self] event in
-            guard let self = self, event.buttonNumber == 2 else { return }
-
-            self.middleClickTask?.cancel()
-            self.middleClickTask = Task {
-                do {
-                    let delay = UInt64(self.middleClickActivationDelay) * 1_000_000  // ms to ns
-                    try await Task.sleep(nanoseconds: delay)
-
-                    guard self.isMiddleClickToggleEnabled, !Task.isCancelled else { return }
-
-                    Task { @MainActor in
-                        guard self.canHandleShortcutAction else { return }
-                        await self.recorderUIManager.toggleRecorderPanel()
-                    }
-                } catch {
-                    // Cancelled
-                }
-            }
-        }
-
-        // Mouse Up
-        let upMonitor = NSEvent.addGlobalMonitorForEvents(matching: .otherMouseUp) { [weak self] event in
-            guard let self = self, event.buttonNumber == 2 else { return }
-            self.middleClickTask?.cancel()
-        }
-
-        middleClickMonitors = [downMonitor, upMonitor]
     }
 
     private func refreshShortcutMonitor() {
@@ -223,22 +171,23 @@ class RecordingShortcutManager: ObservableObject {
         shortcutMonitor.start(
             shortcuts: shortcuts,
             interruptibleActions: interruptibleRecordingActions,
-            onKeyDown: { [weak self] action, eventTime in
+            standaloneModifierActions: standaloneModifierActions,
+            onShortcutDown: { [weak self] action, eventTime in
                 Task { @MainActor in
                     guard let self else { return }
                     guard let mode = self.recordingMode(for: action) else { return }
-                    await self.shortcutModeHandler.handleKeyDown(
+                    await self.shortcutModeHandler.handleShortcutDown(
                         action: action,
                         eventTime: eventTime,
                         mode: mode
                     )
                 }
             },
-            onKeyUp: { [weak self] action, eventTime in
+            onShortcutUp: { [weak self] action, eventTime in
                 Task { @MainActor in
                     guard let self else { return }
                     if let mode = self.recordingMode(for: action) {
-                        await self.shortcutModeHandler.handleKeyUp(
+                        await self.shortcutModeHandler.handleShortcutUp(
                             action: action,
                             eventTime: eventTime,
                             mode: mode
@@ -253,8 +202,28 @@ class RecordingShortcutManager: ObservableObject {
                     guard let self, self.recordingMode(for: action) != nil else { return }
                     await self.shortcutModeHandler.handleInterruption(action: action)
                 }
+            },
+            onStandaloneModifierChord: { [weak self] action in
+                MainActor.assumeIsolated {
+                    self?.shortcutModeHandler.clearPendingDoubleTap(for: action)
+                }
             }
         )
+    }
+
+    private var standaloneModifierActions: Set<ShortcutAction> {
+        var actions = Set<ShortcutAction>()
+        if primaryRecordingShortcutMode == .toggle || primaryRecordingShortcutMode == .doubleTap {
+            actions.insert(.primaryRecording)
+        }
+        if secondaryRecordingShortcutMode == .toggle || secondaryRecordingShortcutMode == .doubleTap {
+            actions.insert(.secondaryRecording)
+        }
+        return actions
+    }
+
+    private func updateStandaloneModifierActions() {
+        shortcutMonitor.updateStandaloneModifierActions(standaloneModifierActions)
     }
 
     private func recordingMode(for action: ShortcutAction) -> Mode? {
@@ -281,11 +250,8 @@ class RecordingShortcutManager: ObservableObject {
                 serviceRegistry: engine.serviceRegistry,
                 enhancementService: engine.enhancementService
             )
-        case .openHistoryWindow:
-            HistoryWindowController.shared.showHistoryWindow(
-                modelContainer: engine.modelContext.container,
-                engine: engine
-            )
+        case .openQuickHistory:
+            QuickHistoryController.shared.show(modelContext: engine.modelContext, engine: engine)
         case .quickAddToDictionary:
             DictionaryQuickAddManager.shared.toggle(modelContainer: engine.modelContext.container)
         default:
@@ -295,14 +261,6 @@ class RecordingShortcutManager: ObservableObject {
 
     private func removeAllMonitoring() {
         shortcutMonitor.stop()
-
-        for monitor in middleClickMonitors {
-            if let monitor = monitor {
-                NSEvent.removeMonitor(monitor)
-            }
-        }
-        middleClickMonitors = []
-        middleClickTask?.cancel()
 
         shortcutModeHandler.reset()
     }
@@ -354,10 +312,13 @@ final class RecordingShortcutModeHandler {
     private var activeRecordingShortcutAction: ShortcutAction?
     private var interruptedRecordingActions = Set<ShortcutAction>()
     private var activeShortcutCanCancelAccidentalStart = false
+    private var activeShortcutIsDoubleTap = false
     private var lastShortcutPressTime: Date?
+    private var pendingDoubleTapReleaseTimes: [ShortcutAction: TimeInterval] = [:]
 
     private let shortcutPressCooldown: TimeInterval = 0.5
     private let hybridPressThreshold: TimeInterval = 0.5
+    private let doubleTapThreshold: TimeInterval = 0.7
 
     init(
         canHandleShortcutAction: @escaping @MainActor () -> Bool,
@@ -380,9 +341,36 @@ final class RecordingShortcutModeHandler {
         activeRecordingShortcutAction = nil
         interruptedRecordingActions.removeAll()
         activeShortcutCanCancelAccidentalStart = false
+        activeShortcutIsDoubleTap = false
+        clearPendingDoubleTaps()
     }
 
-    func handleKeyDown(
+    func clearPendingDoubleTaps() {
+        pendingDoubleTapReleaseTimes.removeAll()
+    }
+
+    func clearPendingDoubleTap(for action: ShortcutAction) {
+        pendingDoubleTapReleaseTimes.removeValue(forKey: action)
+    }
+
+    func clearPendingModeDoubleTaps() {
+        pendingDoubleTapReleaseTimes = pendingDoubleTapReleaseTimes.filter { action, _ in
+            if case .mode = action { return false }
+            return true
+        }
+    }
+
+    func resetShortcutState(for action: ShortcutAction) {
+        pendingDoubleTapReleaseTimes.removeValue(forKey: action)
+        guard activeRecordingShortcutAction == action else { return }
+        isShortcutPressed = false
+        shortcutPressStartTime = nil
+        activeRecordingShortcutAction = nil
+        activeShortcutCanCancelAccidentalStart = false
+        activeShortcutIsDoubleTap = false
+    }
+
+    func handleShortcutDown(
         action: ShortcutAction,
         eventTime: TimeInterval,
         mode: RecordingShortcutManager.Mode,
@@ -392,7 +380,12 @@ final class RecordingShortcutModeHandler {
             return
         }
 
-        if let lastTrigger = lastShortcutPressTime,
+        if mode == .doubleTap && (!canHandleShortcutAction() || recordingState() == .starting) {
+            clearPendingDoubleTap(for: action)
+            return
+        }
+
+        if mode != .doubleTap, let lastTrigger = lastShortcutPressTime,
             Date().timeIntervalSince(lastTrigger) < shortcutPressCooldown
         {
             return
@@ -403,8 +396,11 @@ final class RecordingShortcutModeHandler {
         }
         isShortcutPressed = true
         activeRecordingShortcutAction = action
-        activeShortcutCanCancelAccidentalStart = canCurrentShortcutPressCancelAccidentalStart
-        lastShortcutPressTime = Date()
+        activeShortcutIsDoubleTap = mode == .doubleTap
+        activeShortcutCanCancelAccidentalStart = mode != .doubleTap && canCurrentShortcutPressCancelAccidentalStart
+        if mode != .doubleTap {
+            lastShortcutPressTime = Date()
+        }
         shortcutPressStartTime = eventTime
 
         switch mode {
@@ -426,10 +422,13 @@ final class RecordingShortcutModeHandler {
                 guard canHandleShortcutAction() else { return }
                 await toggleRecorderPanel(modeId)
             }
+
+        case .doubleTap:
+            break
         }
     }
 
-    func handleKeyUp(
+    func handleShortcutUp(
         action: ShortcutAction,
         eventTime: TimeInterval,
         mode: RecordingShortcutManager.Mode,
@@ -439,6 +438,7 @@ final class RecordingShortcutModeHandler {
         isShortcutPressed = false
         activeRecordingShortcutAction = nil
         activeShortcutCanCancelAccidentalStart = false
+        activeShortcutIsDoubleTap = false
 
         switch mode {
         case .toggle:
@@ -458,6 +458,24 @@ final class RecordingShortcutModeHandler {
             } else {
                 isHandsFreeRecording = true
             }
+
+        case .doubleTap:
+            guard canHandleShortcutAction(), recordingState() != .starting else {
+                clearPendingDoubleTap(for: action)
+                break
+            }
+            let pressDuration = shortcutPressStartTime.map { eventTime - $0 } ?? 0
+            if pressDuration < 0 || pressDuration > doubleTapThreshold {
+                pendingDoubleTapReleaseTimes.removeValue(forKey: action)
+            } else if let firstRelease = pendingDoubleTapReleaseTimes.removeValue(forKey: action),
+                eventTime - firstRelease >= 0,
+                eventTime - firstRelease <= doubleTapThreshold
+            {
+                await toggleRecorderPanel(modeId)
+                isHandsFreeRecording = isRecorderVisible()
+            } else {
+                pendingDoubleTapReleaseTimes[action] = eventTime
+            }
         }
 
         shortcutPressStartTime = nil
@@ -468,6 +486,16 @@ final class RecordingShortcutModeHandler {
             if canCurrentShortcutPressCancelAccidentalStart {
                 interruptedRecordingActions.insert(action)
             }
+            return
+        }
+
+        if activeShortcutIsDoubleTap {
+            isShortcutPressed = false
+            shortcutPressStartTime = nil
+            activeRecordingShortcutAction = nil
+            activeShortcutCanCancelAccidentalStart = false
+            activeShortcutIsDoubleTap = false
+            pendingDoubleTapReleaseTimes.removeValue(forKey: action)
             return
         }
 

@@ -3,13 +3,21 @@ import Foundation
 enum PasteMethod: String, CaseIterable, Identifiable {
     case standard = "default"
     case appleScript = "appleScript"
-    case simulateTyping = "simulateTyping"
+    case directTyping = "directTyping"
 
     static let userDefaultsKey = "pasteMethod"
     static let legacyAppleScriptPasteKey = "useAppleScriptPaste"
-    static let legacySimulateTypingKey = "simulateTypingInsteadOfPaste"
 
     var id: String { rawValue }
+
+    var usesClipboard: Bool {
+        switch self {
+        case .standard, .appleScript:
+            return true
+        case .directTyping:
+            return false
+        }
+    }
 
     var displayName: String {
         switch self {
@@ -17,8 +25,8 @@ enum PasteMethod: String, CaseIterable, Identifiable {
             return String(localized: "Default")
         case .appleScript:
             return String(localized: "AppleScript")
-        case .simulateTyping:
-            return String(localized: "Simulate Typing")
+        case .directTyping:
+            return String(localized: "Direct Typing")
         }
     }
 
@@ -29,28 +37,18 @@ enum PasteMethod: String, CaseIterable, Identifiable {
             return method
         }
 
-        if defaults.bool(forKey: legacySimulateTypingKey) {
-            return .simulateTyping
-        }
-
         return defaults.bool(forKey: legacyAppleScriptPasteKey) ? .appleScript : .standard
     }
 
     static func setCurrent(_ method: PasteMethod, in defaults: UserDefaults = .standard) {
         defaults.set(method.rawValue, forKey: userDefaultsKey)
         defaults.set(method == .appleScript, forKey: legacyAppleScriptPasteKey)
-        defaults.set(method == .simulateTyping, forKey: legacySimulateTypingKey)
     }
 
     static func migrateLegacyUserDefaultIfNeeded(in defaults: UserDefaults = .standard) {
         if let rawValue = defaults.string(forKey: userDefaultsKey),
             PasteMethod(rawValue: rawValue) != nil
         {
-            return
-        }
-
-        if defaults.bool(forKey: legacySimulateTypingKey) {
-            setCurrent(.simulateTyping, in: defaults)
             return
         }
 
