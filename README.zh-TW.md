@@ -57,7 +57,7 @@ make dev         # build + 重啟 running VoiceInk（日常 iterate 用這個）
 
 Claude Code CLI 會把大段 paste 自動收摺成 `[Pasted text +N lines]`，送出前沒辦法 inline 編輯。到 **Settings → Paste Method → Direct Typing** 選這個方式，transcript 會改用 Unicode 鍵盤事件輸入，不經過剪貼簿。
 
-這原本是 fork 自己的 patch（Simulate Typing，OPA-115 / OPA-119）。同步上游 v2.22 後改用上游內建的 Direct Typing，fork 只負責遷移舊設定。Direct Typing 會：
+這原本是 fork 自己的 patch（Simulate Typing，OPA-115 / OPA-119）。2026-10-21 同步上游（`22e5ec5`）後改用上游內建的 Direct Typing，fork 只負責遷移舊設定。Direct Typing 會：
 - **繞過 macOS IME** — 注音輸入法 active 時不會攔截注入的字符
 - **把 `\n` 送成加 Shift 的換行** — 保留段落結構，不送實體 Return
 - **AutoSend 由你決定** — 只有在目前 mode 開啟 Auto Send 時才會送出

@@ -57,7 +57,7 @@ Details: [BUILDING.md](./BUILDING.md) for first-time setup, [CLAUDE.md → Build
 
 Claude Code CLI auto-collapses any large paste into `[Pasted text +N lines]`, making inline review impossible before submitting. Pick **Settings → Paste Method → Direct Typing** to inject the transcript as Unicode keyboard events instead of a clipboard paste.
 
-This used to be a fork patch (Simulate Typing, OPA-115 / OPA-119). Since the upstream v2.22 sync it uses upstream's own Direct Typing method; the fork only migrates the old setting. Direct Typing:
+This used to be a fork patch (Simulate Typing, OPA-115 / OPA-119). Since the 2026-10-21 upstream sync (`22e5ec5`) it uses upstream's own Direct Typing method; the fork only migrates the old setting. Direct Typing:
 - **Bypasses macOS IME** — 注音 / Bopomofo input methods do not intercept the injected characters
 - **Sends `\n` as a shifted line break** — keeps paragraph structure without a physical Return
 - **Leaves Auto Send to you** — Auto Send only fires if you enable it for the active mode

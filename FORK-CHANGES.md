@@ -65,7 +65,7 @@ A secondary benefit: building with Apple Developer Personal Team certs (rather t
 
 **What it does.** Settings → Paste Method → **Direct Typing** injects the transcript as Unicode keyboard events instead of a clipboard paste. Claude Code CLI (the fork owner's primary voice-input target) auto-collapses large pastes into `[Pasted text +N lines]`; typing avoids that, and 注音 (Bopomofo) input methods don't intercept the injected characters.
 
-**History.** The fork shipped its own Simulate Typing mode (OPA-115) with a physical Shift+Return for newlines (OPA-119) and a hard AutoSend block. Upstream v2.22 added an equivalent `PasteMethod.directTyping` (`DirectTextTyper.swift`), so the fork dropped its implementation at the v2.22 sync to avoid carrying a duplicate.
+**History.** The fork shipped its own Simulate Typing mode (OPA-115) with a physical Shift+Return for newlines (OPA-119) and a hard AutoSend block. Upstream (2026-10, after 2.21) added an equivalent `PasteMethod.directTyping` (`DirectTextTyper.swift`), so the fork dropped its implementation at the 2026-10-21 sync to avoid carrying a duplicate.
 
 **What the fork still owns.** `PasteMethod.migrateForkSimulateTypingIfNeeded` moves the old opt-in (`simulateTypingInsteadOfPaste` flag or the `simulateTyping` raw value) to `.directTyping` once, then removes the fork-only key. Tests: `Tests/VoiceInkTests/PasteMethodMigrationTests.swift`.
 
