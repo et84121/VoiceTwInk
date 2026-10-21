@@ -62,7 +62,7 @@ This used to be a fork patch (Simulate Typing, OPA-115 / OPA-119). Since the ups
 - **Sends `\n` as a shifted line break** — keeps paragraph structure without a physical Return
 - **Leaves Auto Send to you** — Auto Send only fires if you enable it for the active mode
 
-Details: [FORK-CHANGES.md § 4. Simulate Typing Mode](./FORK-CHANGES.md#4-simulate-typing-mode).
+Details: [FORK-CHANGES.md § 4. Direct Typing](./FORK-CHANGES.md#4-direct-typing-formerly-simulate-typing-mode).
 
 ### 5. GPL v3, forever
 

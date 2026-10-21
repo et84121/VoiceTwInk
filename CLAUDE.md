@@ -95,6 +95,8 @@ Performed against VoiceInk source at fork time. All findings verifiable by `grep
 | `beingpax.github.io/VoiceInk/appcast.xml` | Sparkle update | Every 4 hours + manual | Standard Sparkle GET — `SUEnableSystemProfiling` not set, no anonymized profile |
 | `huggingface.co/ggerganov/whisper.cpp/...` | Whisper model download | Manual click in Settings | GET only |
 | `localhost:11434` | Ollama | If selected as provider | Local only |
+| User-selected AI provider (same list as AI Enhancement) | Dictionary Auto Learn (upstream v2.22) | After paste, if Auto Learn enabled — **fork default OFF** | Original + user-corrected text read from the focused field via AX |
+| `i.ytimg.com` | Changelog "What's new" thumbnail (`ChangeLogView` `AsyncImage`) | Once per changelog item, after onboarding | GET only — no body, no ID |
 
 **No telemetry SDK exists.** Confirmed by grep: zero hits for Sentry / Crashlytics / PostHog / Mixpanel / Amplitude / Firebase / Datadog. No on-launch ping. No on-quit beacon. No crash report uploader.
 
@@ -351,3 +353,10 @@ Update this section as decisions get made. Useful when reviewing why something d
   4. Simulate Typing Mode：對齊 upstream 新抽出的 `PasteMethod`，原生實作 `PasteMethod.simulateTyping`，使用 `CGEventKeyboardSetUnicodeString` 逐字注入、`Shift+Return` 處理換行，並在 `TranscriptionDelivery` 中自動關閉 AutoSend。
   5. 繁體中文剛性提示詞：在 `AIPrompts.enhancementSystemTemplate`、`PromptTemplates.swift` 的 Rewrite 與 Assistant 最頂端注入 12 對高頻易錯字詞剛性規則。
   6. Privacy HUD：將 `PrivacyPayload`、`PrivacyHUDPanel`、`PrivacyHUDPositioner`、`PrivacyHUDView`、`PrivacyHUDWindowManager` 移植至 `VoiceInk/Features/Recording/`，並將 context 擷取與生命週期無縫對接 upstream 的 `RecordingContextSnapshot` 與 `VoiceInkEngine`，通過所有單元測試。
+- **2026-10-21**: 同步 upstream 到 v2.22（`22e5ec5`，167 commits，merge 進 `bunny/port-upstream-v2`）。合併前審查：
+  - **Supply chain**: LLMkit `95b29c2e` → `37100b22`（9 commits：OpenRouter completion/transcription client、Deepgram opt-out training、xAI / AssemblyAI streaming；新 host 只有 `openrouter.ai`，屬使用者自選 provider）。FluidAudio `c7b13a39` → `762baf67`（82 commits，`Sources/` 無新增對外 host；`NemoTextProcessing` binary target 升 v0.3.1 with checksum）。SwiftyOpenCC 仍 pin `64a4534c` / `exactVersion`。
+  - **Dictionary Auto Learn**（新功能）：貼上後用 AX 讀 focused 欄位、把原文 + 修正後文字送到設定的 AI provider。上游預設 ON；fork 在 `AppDefaults.registerDefaults()` 改成 OFF（opt-in），功能保留。
+  - **Changelog 視窗**：一次性 GET `i.ytimg.com` 縮圖，owner 接受，已加入 egress 表。
+  - **Simulate Typing → upstream Direct Typing**：上游 `PasteMethod.directTyping` 功能等價，fork 刪掉自己的 `typeAtCursor()` 與 AutoSend gate，只保留 `PasteMethod.migrateForkSimulateTypingIfNeeded`（舊 `simulateTypingInsteadOfPaste` flag / `simulateTyping` raw value → `.directTyping`）。注意：日常使用的 Debug build bundle ID 是 `com.prakashjoshipax.VoiceInk.dev`，設定在 `.dev` preference domain；`com.prakashjoshipax.VoiceInk` domain 是 port 前舊 build 留下的、已不再更新。差異：上游換行是 neutral key 上的 Unicode CR + Shift（非 OPA-119 的實體 Shift+Return），Claude Code CLI 是否提早送出需 dogfood 驗證。
+  - **行為變更（照上游）**：`SkipShortEnhancement` 預設 true → false，短句現在也會走 AI Enhancement；最低系統需求升到 macOS 15。
+  - 衝突處理：`LocalBuild.xcconfig` 保留 fork 的 `CODE_SIGN_IDENTITY = -`（hybrid 簽章不變），Makefile 去掉重複的 `-skip*Validation` flags；`TranscriptionPipeline` 的 OpenCC hook 與 `VoiceInkEngine.finishRecorderSession` 的 `clearPrivacyPayload()` 對齊上游新順序。

@@ -53,16 +53,16 @@ make dev         # build + 重啟 running VoiceInk（日常 iterate 用這個）
 
 詳細：[BUILDING.md](./BUILDING.md)（第一次設定）、[CLAUDE.md 的 Build and first-run 段](./CLAUDE.md#build-and-first-run)（hybrid 簽章策略）。
 
-### 4. Simulate Typing Mode — 繞開 Claude Code CLI 的 `[Pasted text]` 摺疊
+### 4. Direct Typing — 繞開 Claude Code CLI 的 `[Pasted text]` 摺疊
 
-Claude Code CLI 會把大段 paste 自動收摺成 `[Pasted text +N lines]` symbol、根本沒辦法在送出前 inline 編輯。VoiceTwInk 加了一個 Settings toggle，把 paste pipeline 換成逐字 `CGEventKeyboardSetUnicodeString` 注入，模擬實際打字。
+Claude Code CLI 會把大段 paste 自動收摺成 `[Pasted text +N lines]`，送出前沒辦法 inline 編輯。到 **Settings → Paste Method → Direct Typing** 選這個方式，transcript 會改用 Unicode 鍵盤事件輸入，不經過剪貼簿。
 
-打開時還會：
+這原本是 fork 自己的 patch（Simulate Typing，OPA-115 / OPA-119）。同步上游 v2.22 後改用上游內建的 Direct Typing，fork 只負責遷移舊設定。Direct Typing 會：
 - **繞過 macOS IME** — 注音輸入法 active 時不會攔截注入的字符
-- **強制關閉 AutoSend** — 你可以先檢視 / 編輯 transcript 再手動按 Enter 送出
-- **把 `\n` 翻譯成 Shift+Return** — 保留段落結構但不會在 Slack / Discord / Claude Code CLI 這類 chat-style app 中提早送出
+- **把 `\n` 送成加 Shift 的換行** — 保留段落結構，不送實體 Return
+- **AutoSend 由你決定** — 只有在目前 mode 開啟 Auto Send 時才會送出
 
-詳細：[FORK-CHANGES.md § 4. Simulate Typing Mode](./FORK-CHANGES.md#4-simulate-typing-mode)（英文）。
+詳細：[FORK-CHANGES.md § 4. Direct Typing](./FORK-CHANGES.md#4-direct-typing-formerly-simulate-typing-mode)（英文）。
 
 ### 5. 永遠 GPL v3
 

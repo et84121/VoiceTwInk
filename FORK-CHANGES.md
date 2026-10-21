@@ -61,23 +61,17 @@ A secondary benefit: building with Apple Developer Personal Team certs (rather t
 
 ---
 
-## 4. Simulate Typing Mode
+## 4. Direct Typing (formerly Simulate Typing Mode)
 
-**What it does.** A Settings toggle (`Simulate Typing Instead of Paste`, default off, in the Recording Feedback section). When enabled, the existing paste pipeline (clipboard write + Cmd+V simulation) is replaced with per-character keyboard event injection via `CGEventKeyboardSetUnicodeString`. The mode also has two paired behaviors: AutoSend is force-disabled (regardless of Power Mode settings) so the user reviews and presses Enter manually; and newlines in the LLM output are translated to Shift+Return injection, preserving paragraph structure without prematurely submitting in chat-style apps.
+**What it does.** Settings → Paste Method → **Direct Typing** injects the transcript as Unicode keyboard events instead of a clipboard paste. Claude Code CLI (the fork owner's primary voice-input target) auto-collapses large pastes into `[Pasted text +N lines]`; typing avoids that, and 注音 (Bopomofo) input methods don't intercept the injected characters.
 
-**Why it matters.** Claude Code CLI (the fork owner's primary voice-input target) auto-collapses any large paste into a `[Pasted text +N lines]` symbol, making inline review and editing impossible before submitting. Other chat-style inputs (Slack, Discord, ChatGPT web) have similar collapse behavior on long pastes. For multi-paragraph dictation, the upstream paste flow was a friction point worth solving.
+**History.** The fork shipped its own Simulate Typing mode (OPA-115) with a physical Shift+Return for newlines (OPA-119) and a hard AutoSend block. Upstream v2.22 added an equivalent `PasteMethod.directTyping` (`DirectTextTyper.swift`), so the fork dropped its implementation at the v2.22 sync to avoid carrying a duplicate.
 
-**Technical approach.**
-- A branch was added at the top of `CursorPaster.performPasteSession`: read the `simulateTypingInsteadOfPaste` UserDefault, route to a new `typeAtCursor()` if true.
-- `typeAtCursor()` iterates `String.Character` (Swift's grapheme cluster type — correctly handles emoji and accented characters), converts each to UTF-16, and posts keyDown/keyUp `CGEvent` pairs with `keyboardSetUnicodeString` attached. A 5ms inter-character delay paces the injection so receiving apps don't drop keystrokes.
-- `CGEventKeyboardSetUnicodeString` bypasses keyboard layout and IME translation — characters are inserted as Unicode directly, so 注音 (Bopomofo) input methods don't intercept them mid-sentence.
-- AutoSend gate is one line in `TranscriptionPipeline.swift`: the existing `if let autoSendKey, autoSendKey.isEnabled` condition gains `&& !simulateTyping`.
-- Newline handling: the typing loop detects `\n` and posts a Shift+Return `CGEvent` (virtualKey `0x24` + `.maskShift`) instead of unicode-injecting the raw `\n`. Shift+Enter is the standard "newline without submit" gesture across chat-style apps and behaves as a plain newline in GUI text editors — cross-app behavior is consistent.
+**What the fork still owns.** `PasteMethod.migrateForkSimulateTypingIfNeeded` moves the old opt-in (`simulateTypingInsteadOfPaste` flag or the `simulateTyping` raw value) to `.directTyping` once, then removes the fork-only key. Tests: `Tests/VoiceInkTests/PasteMethodMigrationTests.swift`.
 
-**Known trade-offs.**
-- Typing is slower than paste — about 5ms per character means ~2.5 seconds for a 500-character paragraph. Acceptable for review-friendly contexts; would be tedious for high-volume content.
-- AutoSend (configurable per Power Mode upstream) is suppressed entirely in typing mode. There's no escape hatch — the semantic intent of "I want to review before send" overrides any AutoSend configuration.
-- Some apps may interpret Shift+Return differently from a plain newline (e.g., certain vim-mode editors). Not encountered in normal use, but possible. If this becomes an issue, the fix would be per-app override or a Settings sub-option.
+**Behavior differences vs the old fork mode.**
+- Newlines: upstream sends a Unicode CR with Shift on a neutral key, not a physical Shift+Return. Verify in Claude Code CLI that multi-paragraph dictation does not submit early; if it does, patch `DirectTextTyper` rather than restoring the old mode.
+- AutoSend: no longer force-disabled. It fires only when enabled for the active mode or via the finish-and-send shortcut.
 
 ---
 
