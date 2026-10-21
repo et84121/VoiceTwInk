@@ -159,7 +159,9 @@ enum AppDefaults {
             "RecorderType": "mini",
             RecorderDisplaySettingsKeys.showLiveTranscript: true,
             CloudTranscriptionSettings.timeoutKey: CloudTranscriptionSettings.defaultTimeout,
-            AutoLearnSettings.isEnabledKey: true,
+            // VoiceTwInk: Auto Learn reads the focused field via AX and sends corrections
+            // to the AI provider. Opt-in only (privacy rule in CLAUDE.md).
+            AutoLearnSettings.isEnabledKey: false,
             AutoLearnSettings.reviewScheduleKey: AutoLearnReviewSchedule.immediately.rawValue,
 
             // Cleanup
