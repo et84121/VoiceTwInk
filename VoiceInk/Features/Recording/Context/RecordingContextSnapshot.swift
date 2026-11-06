@@ -11,6 +11,11 @@ struct RecordingContextSnapshot {
 @MainActor
 final class RecordingContextSnapshotStore {
     private(set) var snapshot = RecordingContextSnapshot()
+    let vocabularyPreparation: RecordingVocabularyPreparation
+
+    init(savedVocabulary: RecordingVocabulary) {
+        vocabularyPreparation = RecordingVocabularyPreparation(savedVocabulary: savedVocabulary)
+    }
 
     func updateSelectedText(_ text: String?) {
         snapshot.selectedText = Self.normalized(text)
@@ -35,28 +40,30 @@ final class RecordingContextSnapshotStore {
 enum RecordingContextCaptureService {
     static func startCapture(
         into store: RecordingContextSnapshotStore,
-        onUpdate: (@MainActor () -> Void)? = nil
+        language: String?,
+        captureSelectedText: Bool,
+        onUpdate: @escaping @MainActor () -> Void
     ) -> [Task<Void, Never>] {
-        [
-            Task { @MainActor in
-                store.updateClipboardText(NSPasteboard.general.string(forType: .string))
-                onUpdate?()
-            },
-            Task { @MainActor in
-                guard !Task.isCancelled else { return }
-                let selectedText = await SelectedTextService.fetchSelectedText()
-                guard !Task.isCancelled else { return }
-                store.updateSelectedText(selectedText)
-                onUpdate?()
-            },
-            Task { @MainActor in
-                guard CGPreflightScreenCaptureAccess(), !Task.isCancelled else { return }
-                let screenCaptureService = ScreenCaptureService()
-                let screenText = await screenCaptureService.captureAndExtractText()
-                guard !Task.isCancelled else { return }
-                store.updateScreenText(screenText)
-                onUpdate?()
-            },
-        ]
+        // VoiceTwInk: selected text is captured at record start (not just before
+        // enhancement) so the Privacy HUD previews exactly what will be sent.
+        let selectedTextCapture = Task { @MainActor in
+            guard !Task.isCancelled else { return }
+            let selectedText = await SelectedTextService.fetchSelectedText(isEnabled: captureSelectedText)
+            guard !Task.isCancelled else { return }
+            store.updateSelectedText(selectedText)
+            onUpdate()
+        }
+        let screenCapture = Task { @MainActor in
+            guard CGPreflightScreenCaptureAccess(), !Task.isCancelled else { return }
+            let screenCaptureService = ScreenCaptureService()
+            let screenText = await screenCaptureService.captureAndExtractText()
+            guard !Task.isCancelled else { return }
+            store.updateScreenText(screenText)
+            if let text = store.snapshot.screenText {
+                store.vocabularyPreparation.prepareScreenNames(in: text, language: language)
+            }
+            onUpdate()
+        }
+        return [selectedTextCapture, screenCapture]
     }
 }

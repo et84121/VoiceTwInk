@@ -152,6 +152,5 @@ GPL v3 (inherited from upstream; cannot change). See [LICENSE](./LICENSE).
 - [KeyboardShortcuts](https://github.com/sindresorhus/KeyboardShortcuts) — user-customizable shortcuts
 - [LaunchAtLogin](https://github.com/sindresorhus/LaunchAtLogin)
 - [MediaRemoteAdapter](https://github.com/ejbills/mediaremote-adapter)
-- [Zip](https://github.com/marmelroy/Zip)
-- [SelectedTextKit](https://github.com/tisfeng/SelectedTextKit)
+- [ZIPFoundation](https://github.com/weichsel/ZIPFoundation)
 - [Swift Atomics](https://github.com/apple/swift-atomics)
