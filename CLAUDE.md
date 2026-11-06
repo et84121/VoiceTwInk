@@ -95,7 +95,7 @@ Performed against VoiceInk source at fork time. All findings verifiable by `grep
 | `beingpax.github.io/VoiceInk/appcast.xml` | Sparkle update | Every 4 hours + manual | Standard Sparkle GET — `SUEnableSystemProfiling` not set, no anonymized profile |
 | `huggingface.co/ggerganov/whisper.cpp/...` | Whisper model download | Manual click in Settings | GET only |
 | `localhost:11434` | Ollama | If selected as provider | Local only |
-| User-selected AI provider (same list as AI Enhancement) | Dictionary Auto Learn (upstream, 2026-10 sync) | After paste, if Auto Learn enabled — **fork default OFF** | Original + user-corrected text read from the focused field via AX |
+| User-selected AI provider (same list as AI Enhancement) | Dictionary Auto Learn (upstream, 2026-10 sync) | After paste, if Auto Learn enabled — default ON (upstream default, owner opted in 2026-11-06) | Original + user-corrected text read from the focused field via AX |
 | `i.ytimg.com` | Changelog "What's new" thumbnail (`ChangeLogView` `AsyncImage`) | Once per changelog item, after onboarding | GET only — no body, no ID |
 
 **No telemetry SDK exists.** Confirmed by grep: zero hits for Sentry / Crashlytics / PostHog / Mixpanel / Amplitude / Firebase / Datadog. No on-launch ping. No on-quit beacon. No crash report uploader.
@@ -361,3 +361,8 @@ Update this section as decisions get made. Useful when reviewing why something d
   - **行為變更（照上游）**：`SkipShortEnhancement` 預設 true → false，短句現在也會走 AI Enhancement；最低系統需求升到 macOS 15。
   - 衝突處理：`LocalBuild.xcconfig` 保留 fork 的 `CODE_SIGN_IDENTITY = -`（hybrid 簽章不變），Makefile 去掉重複的 `-skip*Validation` flags；`TranscriptionPipeline` 的 OpenCC hook 與 `VoiceInkEngine.finishRecorderSession` 的 `clearPrivacyPayload()` 對齊上游新順序。
   - **Watch list 更正**（取代 OPA-120 條目裡的描述）：pipeline 已搬到 `VoiceInk/Features/Recording/Workflows/TranscriptionPipeline.swift`，OpenCC hook 是 **2 個**（raw transcript、enhanced text；paste 用的 `finalText` 直接承接這兩個轉換結果），不是 3 個。`VoiceInk/Features/History/Workflows/AudioFileTranscriptionService.swift` 的 retry 路徑同樣 2 個。上游 pull 後用 `git grep -n "TraditionalChineseConverter.shared.convert"` 確認數量仍是 2 + 2。
+- **2026-11-06**: 同步 upstream main 到 `1f764d72`（v2.25，60 commits）。
+  - **Supply chain**: 移除 `SelectedTextKit`（Beingpax fork，pin branch）、`AXSwift`、`KeySender`，上游改成自己實作選取文字擷取。`Zip` 換成 `ZIPFoundation` 0.9.20（`exactVersion`，Core ML 解壓加大小與檔案數上限）。LLMkit `37100b22` → `a7541e05`，請求重試改由 LLMkit 處理。SwiftyOpenCC 仍 pin `64a4534c`。
+  - **Privacy HUD vs 上游擷取時機**：上游改成送 LLM 前才抓選取文字（依 trigger word 切換後的最終模式決定）。fork 保留錄音開始時擷取：`RecordingContextCaptureService.startCapture` 依錄音開始時的模式設定擷取，`TranscriptionPipeline` 直接用 snapshot 的值、不再重抓；最終模式關閉選取文字時只會丟掉，不會補抓。剪貼簿照上游在錄音開始時同步擷取。
+  - **Auto Learn**：改採上游預設 ON（`AutoLearnSettings.registerDefaults()`），移除 fork 在 `AppDefaults` 的 OFF 覆寫。
+  - **Sparkle**：上游把 `Info.plist` 的 `SUEnableAutomaticChecks` 改成 `true`，fork 保留 `false`。上游 `UpdaterViewModel` 會把舊 key `VoiceInkChecksForUpdatesOnLaunch` 遷移成 Sparkle 自己的偏好設定，上游 pull 後要確認這段遷移不會把自動檢查打開。
