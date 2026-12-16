@@ -73,10 +73,10 @@ These five settings address the actual data-egress paths confirmed by code audit
 **Selected text silent inclusion (closed by OPA-111)** — previously selected text was sent on every LLM call if Accessibility was granted, with no toggle / preview / confirmation. Now:
 - Capture happens at record-start (not send-time), so the locked snapshot is what gets sent
 - Privacy HUD displays the captured value before send (`docs/superpowers/specs/2026-05-22-privacy-hud-design.md`)
-- New global toggle `useSelectedTextContext` (Settings → AI Models → Enhancement panel) defaults ON for backwards compat
+- Since the 2026-12 sync (v2.30) selected text is **opt-in per prompt**: it is only captured and sent when the prompt text contains `{{selected_text}}`, which replaced the old global `useSelectedTextContext` toggle. The HUD reads the same placeholder set, so it reports what is actually sent
 - ESC during recording cancels everything (no LLM call, no transcribe, no paste)
 
-**Custom vocabulary silent inclusion (closed by OPA-111)** — similar fix; new toggle `useCustomVocabularyContext`.
+**Custom vocabulary silent inclusion (closed by OPA-111)** — vocabulary is still sent with every prompt (upstream's `RecordingVocabulary.userMessageBlock`), not opt-in. The HUD always shows the captured terms, so it reports what is actually sent.
 
 ---
 
@@ -88,8 +88,8 @@ Performed against VoiceInk source at fork time. All findings verifiable by `grep
 
 | Host | Purpose | Trigger | Payload |
 |---|---|---|---|
-| User-selected cloud LLM (OpenAI / Anthropic / Groq / Gemini / OpenRouter / Mistral / Cerebras / custom) | AI Enhancement | After transcription, if AI Enhancement enabled | System prompt + transcript + optional selected-text + optional clipboard + optional screen-OCR |
-| User-selected cloud transcription (Groq / Deepgram / AssemblyAI / Soniox / Speechmatics / ElevenLabs / Mistral / OpenAI / custom) | Transcription | After recording, if NOT Local Whisper | Raw WAV + language hint + optional transcription prompt |
+| User-selected cloud LLM (OpenAI / Anthropic / Groq / Gemini / OpenRouter / Mistral / Cerebras / custom) | AI Enhancement | After transcription, if AI Enhancement enabled | System prompt + transcript + the context boxes the prompt references (`{{selected_text}}` / `{{clipboard_context}}` / `{{screen_context}}`) + custom vocabulary |
+| User-selected cloud transcription (Groq / Deepgram / AssemblyAI / Soniox / Speechmatics / ElevenLabs / Mistral / OpenAI / Cartesia / xAI / Gemini / OpenRouter / Zoom Scribe / custom) | Transcription | After recording, if NOT a local model | Raw WAV + language hint + optional transcription prompt |
 | `api.polar.sh` | License activation | Manual click, **commercial build only** | License key + hostname + Mac serial |
 | `beingpax.github.io/VoiceInk/announcements.json` | Banner fetch | Every 4 hours | GET only — no body, no ID, no user-agent personalization |
 | `beingpax.github.io/VoiceInk/appcast.xml` | Sparkle update | Every 4 hours + manual | Standard Sparkle GET — `SUEnableSystemProfiling` not set, no anonymized profile |
@@ -104,15 +104,20 @@ Performed against VoiceInk source at fork time. All findings verifiable by `grep
 
 Every `git merge upstream/main` should be reviewed against these specific files. New code here = new data leaving the box.
 
-- `VoiceInk/Services/AIEnhancement/AIEnhancementService.swift` (esp. lines ~145-200) — LLM context assembly
-- `VoiceInk/Services/AIEnhancement/AIService.swift` — provider endpoint list
-- `VoiceInk/Services/PolarService.swift` — any new field in activation payload
-- `VoiceInk/Services/AnnouncementsService.swift` — currently GET-only; any new `httpBody` is a posture change
-- `Package.resolved` — supply chain (see next section)
+- `VoiceInk/Features/Enhancement/Workflows/AIEnhancementService.swift` — `getUserMessage` decides which context boxes go out with the transcript
+- `VoiceInk/Features/Enhancement/Models/PromptVariable.swift` — the placeholder → box mapping that decides what is sent (`systemText` is also where the fork appends its zh-TW rule)
+- `VoiceInk/Features/Enhancement/State/AIService.swift` — provider endpoint list
+- `VoiceInk/Features/Recording/Context/RecordingContextSnapshot.swift` — what gets captured at record start (selected text / clipboard / screen)
+- `VoiceInk/Infrastructure/SystemIntegration/Paste/CursorPaster.swift`, `ClipboardManager.swift`, `PasteReadWatcher.swift` — clipboard write, nspasteboard markers, restore timing
+- `VoiceInk/Infrastructure/SystemIntegration/Accessibility/ControlPermission.swift` — the full-control check that now gates every paste
+- `VoiceInk/Infrastructure/Licensing/PolarService.swift` — any new field in activation payload
+- `VoiceInk/Infrastructure/RemoteConfig/AnnouncementsService.swift` — currently GET-only; any new `httpBody` is a posture change
+- `VoiceInk/Features/Dictionary/AutoLearn/AutoLearnService.swift` — AX read of the corrected field after paste
+- `Package.resolved` + the `XCRemoteSwiftPackageReference` block in `project.pbxproj` — supply chain (see next section)
 
 ### Supply chain caveat
 
-Two SwiftPM dependencies are forks owned by the upstream maintainer, pinned to `branch: main` (not a tagged version):
+Two SwiftPM dependencies are forks owned by the upstream maintainer, pinned without a tag (one to `branch: main`, one to a bare revision):
 
 - `LLMkit` (Beingpax/LLMkit) — LLM provider abstraction
 - `mediaremote-adapter` (Beingpax/mediaremote-adapter)
@@ -366,3 +371,11 @@ Update this section as decisions get made. Useful when reviewing why something d
   - **Privacy HUD vs 上游擷取時機**：上游改成送 LLM 前才抓選取文字（依 trigger word 切換後的最終模式決定）。fork 保留錄音開始時擷取：`RecordingContextCaptureService.startCapture` 依錄音開始時的模式設定擷取，`TranscriptionPipeline` 直接用 snapshot 的值、不再重抓；最終模式關閉選取文字時只會丟掉，不會補抓。剪貼簿照上游在錄音開始時同步擷取。
   - **Auto Learn**：改採上游預設 ON（`AutoLearnSettings.registerDefaults()`），移除 fork 在 `AppDefaults` 的 OFF 覆寫。
   - **Sparkle**：上游把 `Info.plist` 的 `SUEnableAutomaticChecks` 改成 `true`，fork 保留 `false`。上游 `UpdaterViewModel` 會把舊 key `VoiceInkChecksForUpdatesOnLaunch` 遷移成 Sparkle 自己的偏好設定，上游 pull 後要確認這段遷移不會把自動檢查打開。
+- **2026-12-16**: 同步 upstream main 到 `3ecb0c1f`（v2.30，127 commits；tag `v2.27`/`v2.30` 已 fetch）。6 個檔案衝突，其餘自動合併。
+  - **Supply chain**: LLMkit `a7541e05` → `4d71bc81`（pin revision）。`Transcribe-cpp-swift` `exactVersion 0.2.0-dev.856d7c1` → revision `c959ad39`（0.6.0，新增 Cohere Transcribe 2 / Nano streaming、GigaAM、Granite Speech）。`mlx-swift-lm` revision → `exactVersion 3.33.0`；`swift-huggingface` 0.9.0 → 1.0.1；`swift-transformers` 1.3.0 → 1.4.0；`ZIPFoundation` 0.9.20 → 0.9.21；`Sparkle` 2.6.4 → 2.10.1；`swift-atomics` 最低版 1.3.1。FluidAudio 仍 `branch: main`（revision `5be40c5e`），mediaremote-adapter 仍 `branch: master`。SwiftyOpenCC 仍 pin `64a4534c` / `exactVersion 1.0.1`。新 host 只有 `api.zoom.us`（使用者自選的 Zoom Scribe 轉錄 provider）與 `openrouter.ai` 的 STT 路徑；`api.polar.sh` 仍在 binary 內但 `#if LOCAL_BUILD` 短路不變。
+  - **提示詞系統重寫**（衝突主因）：上游刪掉 `VoiceInk/Core/Enhancement/AIPrompts.swift`，把 `<SYSTEM_INSTRUCTIONS>` 共用模板拆成 5 個自帶變數的 built-in prompt（Default / Chat / Email / Rewrite / Assistant）。fork 的繁中剛性規則改放 `PromptTemplates.traditionalChineseRule`，由 `CustomPrompt.systemText` 附加在每個 prompt 之後（等於回到原本「全部 prompt 都蓋」的範圍），單一注入點取代原本散在 3 處的貼上。
+  - **Context 傳送改成 prompt placeholder 驅動**：`{{selected_text}}` / `{{clipboard_context}}` / `{{screen_context}}` 有寫才送，取代舊的全域 toggle（`useSelectedTextContext` / `useClipboardContext` / `useScreenCaptureContext` 三個 key 上游已移除）。連帶修正 Privacy HUD：`assemblePrivacyPayload(from:variables:isScreenPending:)` 改吃 `prompt.variables`，否則剪貼簿／螢幕欄位會永遠顯示 disabled、跟實際送出的 payload 不一致（HUD 少報是最危險的方向）。`AppDefaults` 移除兩個已成死鍵的 `useSelectedTextContext` / `useCustomVocabularyContext` 預設值。**注意**：custom vocabulary 仍無 opt-out，只要詞庫有字就隨每個 prompt 送出（`RecordingVocabulary.userMessageBlock`），HUD 現在照實顯示。
+  - **貼上層重寫**：新增 `ControlPermission`（沒有 full control 就不貼，並提示開設定）、`PasteReadWatcher`（用 NSPasteboard promise 判斷 app 到底讀了沒）、`commandNotReceived` outcome、`keepTextOnClipboard`（沒讀到就留著並顯示「Copied to clipboard」）、pre-paste delay 200ms → 50ms、clipboard 還原改用 changeCount 比對（不再讀 `.string` 回來、避免答自己的 promise）。`ClipboardManager` 的 transient 寫入另外標 `ConcealedType`。fork 的 `PasteMethod.migrateForkSimulateTypingIfNeeded` 不受影響。
+  - **Xcode 27.2 需要 Metal Toolchain**：mlx-swift 3.33.0 會編 Metal kernel，缺 toolchain 時 build 直接失敗。已跑 `xcodebuild -downloadComponent MetalToolchain`（838 MB，裝到系統）。換新 Xcode 後若 build 噴 `cannot execute tool 'metal'`，先補這一步。
+  - **Watch list 更正**（取代 2026-10-21 條目的描述）：`getSystemMessage()` 已不存在，context 組裝改到 `AIEnhancementService.getUserMessage()`，送什麼由 `PromptVariable` 的 placeholder 集合決定。OpenCC hook 仍是 2 + 2（`git grep -n "TraditionalChineseConverter.shared.convert"`）。
+  - 驗證：`make local` build 成功、簽章仍是 Apple Development `83YXM945DW`、`SUEnableAutomaticChecks` 仍 `false`、14 個 `.ocd` 有進 app bundle、`VoiceInkTests` 17/17 通過。

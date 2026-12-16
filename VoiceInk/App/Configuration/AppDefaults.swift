@@ -45,10 +45,8 @@ enum AppDefaults {
             // Output post-processing
             "useTraditionalChineseConversion": true,
 
-            // Privacy HUD UI & Context
+            // Privacy HUD UI
             "privacyHUDCollapsed": false,
-            "useSelectedTextContext": true,
-            "useCustomVocabularyContext": true,
 
             // Audio & Media
             "isSystemMuteEnabled": true,

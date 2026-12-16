@@ -3,29 +3,29 @@
     <channel>
         <title>VoiceInk</title>
         <item>
-            <title>2.25</title>
-            <pubDate>Tue, 03 Nov 2026 23:05:19 +0545</pubDate>
-            <sparkle:version>225</sparkle:version>
-            <sparkle:shortVersionString>2.25</sparkle:shortVersionString>
+            <title>2.30</title>
+            <pubDate>Tue, 08 Dec 2026 20:06:50 +0545</pubDate>
+            <sparkle:version>230</sparkle:version>
+            <sparkle:shortVersionString>2.30</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<h3>What's New in VoiceInk 2.25</h3>
+            <description><![CDATA[<h3>What's New in VoiceInk 2.30</h3>
 <ul>
-  <li>✨ Added Smart Punctuation</li>
-  <li>🧠 Improved Dictionary Auto Learning</li>
-  <li>⌨️ Added Direct Typing and Remote Desktop Typing support as a Paste Method</li>
-  <li>↩️ Restored per-mode Auto Send</li>
-  <li>🗣️ Added support for Mistral Voxtral 3 transcription models</li>
-  <li>☁️ Added support for Soniox V6, AssemblyAI Universal 3.6 Pro, and ElevenLabs Scribe V2 Medical</li>
-  <li>⚙️ Support for custom enhancement model names</li>
-  <li>📋 Improved context awareness</li>
-  <li>🔄 Improved recording shortcut recovery</li>
-  <li>📋 Improved paste reliability and clipboard restoration</li>
-  <li>🌐 Improved website mode triggers</li>
-  <li>🌍 Added Japanese localization</li>
+  <li>🎨 Redesigned the whole app</li>
+  <li>🗣️ Added Cohere Transcribe 2 and Nano (recommended)</li>
+  <li>🌍 Added GigaAM Multilingual and Granite Speech 5.0</li>
+  <li>✨ Added VoiceInk Refine Mini for faster on-device enhancement</li>
+  <li>📋 Failed pastes now keep your text on the clipboard</li>
+  <li>🔍 Added in-app search</li>
+  <li>📝 Redesigned the prompt editor</li>
+  <li>☁️ Added Zoom Scribe (by <a href="https://github.com/jiang-levi">@jiang-levi</a>)</li>
+  <li>🔄 Updated AssemblyAI and Speechmatics models</li>
+  <li>🌐 OpenRouter transcription now uses your vocabulary and language (by <a href="https://github.com/JiehoonKwak">@JiehoonKwak</a>)</li>
+  <li>🔊 Added volume control for recording sounds</li>
+  <li>🧭 Added website detection for Helium, Ardia, Yab and Aside browsers</li>
   <li>🛠️ Minor bug fixes and improvements</li>
 </ul>
 ]]></description>
-            <enclosure url="https://github.com/Beingpax/VoiceInk/releases/download/v2.25/VoiceInk.dmg" length="51378202" type="application/octet-stream" sparkle:edSignature="k1dsYo6A8CvwjdEc/Z+TdPBQQGQpRUKyM5/K86di9Z1ID7NbaaF4FLi5XnGLwUW89mVb+wuqdEsyShKGjG/YBg=="/>
+            <enclosure url="https://github.com/Beingpax/VoiceInk/releases/download/v2.30/VoiceInk.dmg" length="42354793" type="application/octet-stream" sparkle:edSignature="Po+gFl6O8N5kJchvgcaoXFDARtvo6fawoIde26RshxVTgGvR3M7iRNJrsks1CqrAx+VIOW8dQYgo5veaeRGADQ=="/>
         </item>
     </channel>
 </rss>
