@@ -20,7 +20,7 @@ final class TranscriptionDelivery {
         let setState: (RecordingState) -> Void
         let dismiss: () async -> Void
         let sendFollowUp: (String, Transcription) async -> Void
-        let showResponse: (String, String?) async -> Void
+        let showResponse: (String, String?, String?) async -> Void
         let failResponse: (String) async -> Void
     }
 
@@ -78,7 +78,11 @@ final class TranscriptionDelivery {
         } else if let text = item.text,
             item.responseConfig != nil
         {
-            await actions.showResponse(text, item.transcription.aiRequestSystemMessage)
+            await actions.showResponse(
+                text,
+                item.transcription.aiRequestSystemMessage,
+                item.transcription.aiRequestUserMessage
+            )
         } else {
             await actions.failResponse(String(localized: "No response was generated."))
         }

@@ -23,7 +23,7 @@ extension VoiceInkEngine {
                 provider: provider,
                 modelName: modelName,
                 systemPrompt: systemPrompt,
-                messages: assistantSession.messages
+                messages: assistantSession.requestMessages
             )
 
             guard assistantSession.hasMessage(id: userMessage.id),
@@ -76,8 +76,13 @@ extension VoiceInkEngine {
 
     func completeAssistantResponse(
         _ response: String,
-        systemPrompt: String?
+        systemPrompt: String?,
+        userMessage: String?
     ) async {
-        assistantSession.finishInitialResponse(response, systemPrompt: systemPrompt)
+        assistantSession.finishInitialResponse(
+            response,
+            systemPrompt: systemPrompt,
+            requestContent: userMessage
+        )
     }
 }

@@ -33,6 +33,30 @@ final class AssistantSession: ObservableObject {
     private(set) var promptName: String?
     private(set) var systemPrompt: String?
 
+    /// The first user message exactly as it was sent, context boxes included. Upstream moved
+    /// context out of the system message, so replaying the bare transcript on a follow-up
+    /// would drop the selected text, clipboard and vocabulary the first answer was built from.
+    private(set) var initialRequestContent: String?
+
+    /// What to send to the provider: the display messages with the first user message
+    /// swapped for the version that carried the context boxes.
+    var requestMessages: [AssistantDisplayMessage] {
+        guard let initialRequestContent,
+            let index = messages.firstIndex(where: { $0.role == .user }),
+            messages[index].content != initialRequestContent
+        else { return messages }
+
+        var requestMessages = messages
+        let original = messages[index]
+        requestMessages[index] = AssistantDisplayMessage(
+            id: original.id,
+            role: .user,
+            content: initialRequestContent,
+            createdAt: original.createdAt
+        )
+        return requestMessages
+    }
+
     var isVisible: Bool {
         phase != .inactive
     }
@@ -59,6 +83,7 @@ final class AssistantSession: ObservableObject {
         self.modeEmoji = modeEmoji
         self.promptName = promptName
         messages = []
+        initialRequestContent = nil
 
         let trimmedTranscript = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedTranscript.isEmpty {
@@ -75,8 +100,12 @@ final class AssistantSession: ObservableObject {
         phase = .responding
     }
 
-    func finishInitialResponse(_ response: String, systemPrompt: String?) {
+    func finishInitialResponse(_ response: String, systemPrompt: String?, requestContent: String? = nil) {
         self.systemPrompt = systemPrompt
+        if let requestContent {
+            let trimmed = requestContent.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.initialRequestContent = trimmed.isEmpty ? nil : trimmed
+        }
 
         let trimmedResponse = response.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedResponse.isEmpty {

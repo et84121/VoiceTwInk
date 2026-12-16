@@ -327,10 +327,14 @@ class AIEnhancementService: ObservableObject {
     /// `variables` is what the active prompt actually references, so the HUD reports the
     /// payload upstream really sends. Upstream replaced the old context toggles with
     /// `{{selected_text}}` / `{{clipboard_context}}` / `{{screen_context}}` placeholders.
+    /// `vocabulary` and `provider` are filled in by `refreshPrivacyPayloadBeforeEnhancement` so the
+    /// HUD can show the terms (including screen-derived names) and destination that are really used.
     func assemblePrivacyPayload(
         from snapshot: RecordingContextSnapshot,
         variables: Set<PromptVariable>,
-        isScreenPending: Bool = false
+        isScreenPending: Bool = false,
+        vocabulary: RecordingVocabulary? = nil,
+        provider: AIProvider? = nil
     ) {
         let selectedField: ContextField<String> = {
             guard variables.contains(.selectedText) else { return .disabled }
@@ -355,10 +359,12 @@ class AIEnhancementService: ObservableObject {
         }()
 
         // Sent with every prompt whenever the user has vocabulary terms, so it is never
-        // gated on a prompt variable.
+        // gated on a prompt variable. Before enhancement we know the exact terms going out,
+        // including names pulled from the screen text.
         let vocabField: ContextField<String> = {
-            guard let v = lastCapturedVocabulary, !v.isEmpty else { return .empty }
-            return .present(v)
+            let text = vocabulary.map { $0.terms.joined(separator: ", ") } ?? lastCapturedVocabulary
+            guard let text, !text.isEmpty else { return .empty }
+            return .present(text)
         }()
 
         let systemField: ContextField<SystemContextValue> = {
@@ -366,7 +372,7 @@ class AIEnhancementService: ObservableObject {
             return .present(sys)
         }()
 
-        let destination = determinePrivacyDestination()
+        let destination = determinePrivacyDestination(provider: provider)
 
         currentPrivacyPayload = PrivacyPayload(
             timestamp: lastCapturedSystemContext?.timestamp ?? Date(),
@@ -380,8 +386,28 @@ class AIEnhancementService: ObservableObject {
         )
     }
 
-    private func determinePrivacyDestination() -> PrivacyDestination {
-        let provider = aiService.selectedProvider
+    /// Rebuilds the HUD right before the LLM call. A trigger word can switch to a prompt that
+    /// references boxes the recording-start prompt did not, and the vocabulary then includes
+    /// names read from the screen; showing the start-time view would under-report the payload.
+    func refreshPrivacyPayloadBeforeEnhancement(
+        from snapshot: RecordingContextSnapshot,
+        configuration: EnhancementRuntimeConfiguration,
+        vocabulary: RecordingVocabulary
+    ) {
+        // Only update a HUD that is still on screen; never resurrect one that a cancel,
+        // a failed transcription or a finished session already cleared.
+        guard currentPrivacyPayload != nil else { return }
+        assemblePrivacyPayload(
+            from: snapshot,
+            variables: configuration.prompt?.variables ?? [],
+            isScreenPending: false,
+            vocabulary: vocabulary,
+            provider: configuration.provider
+        )
+    }
+
+    private func determinePrivacyDestination(provider: AIProvider?) -> PrivacyDestination {
+        let provider = provider ?? aiService.selectedProvider
         if provider == .localCLI || provider == .ollama {
             return .local(providerLabel: provider.rawValue)
         }

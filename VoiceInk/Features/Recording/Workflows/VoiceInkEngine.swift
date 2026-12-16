@@ -621,6 +621,7 @@ class VoiceInkEngine: NSObject, ObservableObject {
         defer { contextCaptureTasks.forEach { $0.cancel() } }
         guard let transcriptionConfiguration else {
             contextStore?.vocabularyPreparation.finish()
+            enhancementService?.clearPrivacyPayload()
             transcription.text = String(localized: "Transcription Failed: No model selected")
             transcription.transcriptionStatus = TranscriptionStatus.failed.rawValue
             SessionMetricRecorder.recordOutcome(of: transcription, in: modelContext)
@@ -707,9 +708,13 @@ class VoiceInkEngine: NSObject, ObservableObject {
                         promptName: configuration.prompt?.title
                     )
                 },
-                showResponse: { [weak self] response, systemPrompt in
+                showResponse: { [weak self] response, systemPrompt, userMessage in
                     guard let self, self.activePipelineTranscriptionID == transcriptionID else { return }
-                    await self.completeAssistantResponse(response, systemPrompt: systemPrompt)
+                    await self.completeAssistantResponse(
+                        response,
+                        systemPrompt: systemPrompt,
+                        userMessage: userMessage
+                    )
                 },
                 failResponse: { [weak self] message in
                     guard let self, self.activePipelineTranscriptionID == transcriptionID else { return }

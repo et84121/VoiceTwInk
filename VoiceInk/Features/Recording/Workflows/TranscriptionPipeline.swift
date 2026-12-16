@@ -10,14 +10,14 @@ class TranscriptionPipeline {
         let isFollowUp: Bool
         let sendFollowUp: (String, Transcription) async -> Void
         let startResponse: (String, EnhancementRuntimeConfiguration) async -> Void
-        let showResponse: (String, String?) async -> Void
+        let showResponse: (String, String?, String?) async -> Void
         let failResponse: (String) async -> Void
 
         static let inactive = AssistantHooks(
             isFollowUp: false,
             sendFollowUp: { _, _ in },
             startResponse: { _, _ in },
-            showResponse: { _, _ in },
+            showResponse: { _, _, _ in },
             failResponse: { _ in }
         )
     }
@@ -165,7 +165,7 @@ class TranscriptionPipeline {
 
             let convertedText = TraditionalChineseConverter.shared.convert(cleanedText)
             transcription.text = convertedText
-            transcription.rawText = Transcription.storedRawText(modelOutput, processedText: cleanedText)
+            transcription.rawText = Transcription.storedRawText(modelOutput, processedText: convertedText)
             transcription.duration = actualDuration
             transcription.transcriptionModelName = model.displayName
             transcription.transcriptionDuration = transcriptionDuration
@@ -228,6 +228,13 @@ class TranscriptionPipeline {
                             resolvedEnhancementConfiguration.modelName
                             ?? resolvedEnhancementConfiguration.provider?.defaultModel
                         transcription.promptName = resolvedEnhancementConfiguration.prompt?.title
+                        // Refresh the HUD with the boxes this prompt actually references and the
+                        // vocabulary actually being sent (it can include names read from the screen).
+                        enhancementService.refreshPrivacyPayloadBeforeEnhancement(
+                            from: contextSnapshot,
+                            configuration: resolvedEnhancementConfiguration,
+                            vocabulary: vocabulary
+                        )
                         let enhancementResult = try await enhancementService.enhance(
                             textForAI,
                             configuration: resolvedEnhancementConfiguration,
