@@ -131,42 +131,50 @@ Risk: every `swift package update` pulls the latest commit from these forks. If 
 ### Pipeline (conceptual)
 
 ```
-[Hotkey trigger] → [Record audio (AVAudioEngine)] → [Transcribe: local Whisper or cloud provider] → [text]
+[Hotkey trigger] → [Record audio (AVAudioEngine)] → [Transcribe: local model or cloud provider] → [text]
                                                                                                      ↓ (optional)
-                                          [AI Enhancement: send transcript + assembled context to LLM]
+                                          [AI Enhancement: send transcript + the context boxes the prompt references]
                                                                                                      ↓
-                                                                                            [enhanced text]
-                                                                                                     ↓
-                                                              [Paste via clipboard + Cmd+V into focused app]
+                                                              [OpenCC s2twp] → [Deliver: paste / direct typing]
 ```
 
-Power Mode is a routing layer that picks which custom prompt + LLM + language to use based on the frontmost app (or browser URL via AppleScript probe).
+**Modes** is the routing layer that picks which prompt + LLM + language + output behaviour to use, based on the frontmost app, the browser URL (AppleScript probe) or a trigger word in the transcript.
 
 ### Key files
 
 | Concern | Path |
 |---|---|
-| App entry point | `VoiceInk/VoiceInk.swift` |
-| Recording state machine | `VoiceInk/Services/VoiceInkEngine.swift` |
-| Cloud transcription providers (12) | `VoiceInk/Transcription/Cloud/*Provider.swift` |
-| Local Whisper transcription | `VoiceInk/Transcription/Whisper/` |
-| LLM enhancement pipeline | `VoiceInk/Services/AIEnhancement/AIEnhancementService.swift` |
-| LLM provider implementations | `VoiceInk/Services/AIEnhancement/AIService.swift` |
-| Power Mode (per-app/URL config) | `VoiceInk/PowerMode/` |
-| Hotkey / shortcuts | `VoiceInk/Shortcuts/` |
-| History / persistence (SwiftData) | `VoiceInk/Models/Transcription.swift` |
-| Custom prompts | `VoiceInk/Models/CustomPrompt.swift` |
-| Selected text reading | `VoiceInk/Services/SelectedTextService.swift` (via 3rd-party `SelectedTextKit`) |
-| Screen OCR context | `VoiceInk/Services/ScreenCaptureService.swift` |
-| Clipboard handling (read + restore) | `VoiceInk/CursorPaster.swift` |
-| Settings UI | `VoiceInk/Views/Settings/` |
-| License manager (Polar.sh) | `VoiceInk/Services/LicenseManager.swift` + `PolarService.swift` |
+| App entry point | `VoiceInk/App/VoiceInk.swift` |
+| Recording state machine | `VoiceInk/Features/Recording/Workflows/VoiceInkEngine.swift` |
+| Transcription pipeline (post-ASR steps, OpenCC hooks) | `VoiceInk/Features/Recording/Workflows/TranscriptionPipeline.swift` |
+| Recording-start context capture (selected text / clipboard / screen) | `VoiceInk/Features/Recording/Context/RecordingContextSnapshot.swift` |
+| Privacy HUD | `VoiceInk/Features/Recording/Presentation/PrivacyHUD*.swift` + `Context/PrivacyPayload.swift` |
+| Cloud transcription providers (13 + Custom) | `VoiceInk/Infrastructure/Providers/Transcription/Cloud/*Provider.swift` |
+| Local transcription (Whisper / FluidAudio / transcribe.cpp / Apple Speech) | `VoiceInk/Infrastructure/Providers/Transcription/{Whisper,FluidAudio,TranscribeCpp,AppleSpeech}/` |
+| LLM enhancement pipeline | `VoiceInk/Features/Enhancement/Workflows/AIEnhancementService.swift` |
+| Prompt placeholders / what gets sent to the LLM | `VoiceInk/Features/Enhancement/Models/PromptVariable.swift` |
+| Built-in prompts | `VoiceInk/Features/Enhancement/Templates/PromptTemplates.swift` |
+| LLM provider implementations | `VoiceInk/Features/Enhancement/State/AIService.swift` |
+| Modes (per-app / URL / trigger-word routing) | `VoiceInk/Features/Modes/` |
+| Hotkey / shortcuts | `VoiceInk/Features/Shortcuts/` |
+| History / persistence (SwiftData) | `VoiceInk/Infrastructure/Persistence/Models/Transcription.swift` |
+| Data directory resolution | `VoiceInk/Infrastructure/Persistence/AppDirectories.swift` |
+| Custom prompts | `VoiceInk/Features/Enhancement/Models/CustomPrompt.swift` |
+| Selected text reading | `VoiceInk/Infrastructure/SystemIntegration/Accessibility/SelectedTextService.swift` |
+| Full-control / AX permission gate | `VoiceInk/Infrastructure/SystemIntegration/Accessibility/ControlPermission.swift` |
+| Screen OCR context | `VoiceInk/Infrastructure/SystemIntegration/ScreenCapture/ScreenCaptureService.swift` |
+| Clipboard / paste / delivery | `VoiceInk/Infrastructure/SystemIntegration/Paste/` (`CursorPaster`, `ClipboardManager`, `PasteReadWatcher`, `PasteMethod`) |
+| Traditional Chinese post-processing | `VoiceInk/Infrastructure/TextProcessing/TraditionalChineseConverter.swift` |
+| Dictionary (custom vocabulary + Auto Learn) | `VoiceInk/Features/Dictionary/` |
+| Settings UI | `VoiceInk/Features/Settings/Views/SettingsView.swift` |
+| Settings search index | `VoiceInk/App/Navigation/Search/` (`AppSearch`, `SearchHighlight`) |
+| License manager (Polar.sh) | `VoiceInk/Infrastructure/Licensing/LicenseManager.swift` + `PolarService.swift` |
 
 ### Conventions to preserve
 
 - **Code style**: SwiftUI for views, `@MainActor` + `ObservableObject` MVVM (not actor-based). Match upstream.
 - **Persistence**: SwiftData for history, Keychain for API keys, UserDefaults for settings flags.
-- **Concurrency**: One true `actor` (`WhisperContext`). Rest is `@MainActor`.
+- **Concurrency**: `@MainActor` + `ObservableObject` for state; `async`/`await` for I/O. The few real actors are `WhisperContext` and the dictionary/Auto Learn stores. Match upstream.
 
 ---
 
@@ -379,3 +387,4 @@ Update this section as decisions get made. Useful when reviewing why something d
   - **Xcode 27.2 需要 Metal Toolchain**：mlx-swift 3.33.0 會編 Metal kernel，缺 toolchain 時 build 直接失敗。已跑 `xcodebuild -downloadComponent MetalToolchain`（838 MB，裝到系統）。換新 Xcode 後若 build 噴 `cannot execute tool 'metal'`，先補這一步。
   - **Watch list 更正**（取代 2026-10-21 條目的描述）：`getSystemMessage()` 已不存在，context 組裝改到 `AIEnhancementService.getUserMessage()`，送什麼由 `PromptVariable` 的 placeholder 集合決定。OpenCC hook 仍是 2 + 2（`git grep -n "TraditionalChineseConverter.shared.convert"`）。
   - 驗證：`make local` build 成功、簽章仍是 Apple Development `83YXM945DW`、`SUEnableAutomaticChecks` 仍 `false`、14 個 `.ocd` 有進 app bundle、`VoiceInkTests` 17/17 通過。
+  - **資料目錄分裂（合併後才發現，已修）**：上游新增 `VoiceInk/Infrastructure/Persistence/AppDirectories.swift`（commit `56cb2d38`），把 **Debug** build 的 SwiftData 目錄從 `com.prakashjoshipax.VoiceInk/` 改到 `com.prakashjoshipax.VoiceInk.dev/`。fork 的 `make local` 建的正是 Debug 卻當每日 driver 用，所以合併後一開 app 就落到全新空 store：字典、history、stats 全部「消失」（實際檔案沒動，都在舊目錄）。修法：`AppDirectories.data` 改成 `#if DEBUG && !LOCAL_BUILD` 才走 `.dev`，LOCAL_BUILD 維持共用目錄。驗證：字典 26 條、history 1627 筆都在。**教訓**：上游只要動路徑解析，一定要檢查 LOCAL_BUILD 這條 Debug 分支。
