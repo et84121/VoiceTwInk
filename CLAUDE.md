@@ -332,7 +332,7 @@ The fork is the resolved conclusion of this evaluation. Don't re-litigate.
 | | |
 |---|---|
 | Upstream | [`Beingpax/VoiceInk`](https://github.com/Beingpax/VoiceInk) (GPL v3, no PRs accepted upstream) |
-| This fork | [`opass/VoiceTwInk`](https://github.com/opass/VoiceTwInk) |
+| This fork | [`et84121/VoiceTwInk`](https://github.com/et84121/VoiceTwInk) |
 | Fork created | 2026-05-22 |
 | License | GPL v3 (inherited; cannot change) |
 | Build method | `make local` only (see Build section) |
